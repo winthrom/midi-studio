@@ -2889,6 +2889,9 @@ class Track:
         self.solo = False
         self.staff_mode = "auto"  # "auto" | "grand" | "single"
         self.clef_mode = "auto"   # v22ze-324: "auto" | "treble" | "bass" -- single-staff tracks; NOT written to the file
+        # v22ze-325: clefs the person set inside the piece: {"upper": {bar: "treble"|"bass"}, "lower": {...}}.
+        # One entry per bar, so a chosen clef holds until the next bar the person (or the rules) changed.  Memory only.
+        self.clef_marks = {"upper": {}, "lower": {}}
         self.notes: list[MidiNote] = []
         self.events: list[MidiEvent] = []
         # v22ze-35: notation-only annotations (currently: dynamics
@@ -7481,7 +7484,8 @@ class Song:
 
         _ly_slots = _strike_slots(self, max(1, tpb // NOTATION_DIVISION), tpb, split_close=True)   # v22ze-247, 281
 
-        def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False):
+        def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False,
+                        marks=None):
             """Write a single \\absolute voice variable with per-measure time sigs.
 
             density_map / emit_spacing (v22z): when emit_spacing is True and
@@ -7500,6 +7504,19 @@ class Song:
             clef_enter_at, clef_revert_at = detect_clef_runs(notes, mmap, clef_name)
             if fixed_clef:   # v22ze-324: the person chose this clef, so no temporary clef changes
                 clef_enter_at, clef_revert_at = set(), set()
+            if marks:   # v22ze-325: the clefs the person set in the Score win; rebuild the changes from the bar-by-bar result
+                _cur, _eff = clef_name, {}
+                for _mi, *_rest in mmap:
+                    if _mi in clef_enter_at:
+                        _cur = opposite_clef
+                    elif _mi in clef_revert_at:
+                        _cur = clef_name
+                    _eff[_mi] = marks.get(_mi, _cur)
+                clef_enter_at, clef_revert_at, _prev = set(), set(), clef_name
+                for _mi, *_rest in mmap:
+                    if _eff[_mi] != _prev:
+                        (clef_enter_at if _eff[_mi] == opposite_clef else clef_revert_at).add(_mi)
+                        _prev = _eff[_mi]
 
             # v22ze-71 fix: this used to unconditionally write \clef
             # <clef_name> here, THEN separately, in the per-measure loop
@@ -7766,8 +7783,9 @@ class Song:
                         mmap,
                         _density_map,
                         emit_spacing=True,
+                        marks=_marks_of(tr_rh, "upper"),   # v22ze-325
                     )
-                    write_voice(f, v_bass, notes_lh, "bass", mmap)
+                    write_voice(f, v_bass, notes_lh, "bass", mmap, marks=_marks_of(tr_rh, "lower"))
                     entry = (
                         "    \\new PianoStaff <<\n"
                         "      \\new Staff \\with {\n"
@@ -7812,8 +7830,9 @@ class Song:
                         mmap,
                         _density_map,
                         emit_spacing=True,
+                        marks=_marks_of(tr, "upper"),   # v22ze-325
                     )
-                    write_voice(f, v_bass, b_notes, "bass", mmap)
+                    write_voice(f, v_bass, b_notes, "bass", mmap, marks=_marks_of(tr, "lower"))
                     entry = (
                         "    \\new PianoStaff <<\n"
                         "      \\new Staff \\with {\n"
@@ -7833,7 +7852,8 @@ class Song:
                     print("[LY] Writing single staff")
                     _density_map = compute_measure_density(notes, mmap)
                     write_voice(f, vbase, notes, clef, mmap, _density_map, emit_spacing=True,
-                                fixed_clef=getattr(tr, "clef_mode", "auto") in ("treble", "bass"))
+                                fixed_clef=getattr(tr, "clef_mode", "auto") in ("treble", "bass"),
+                                marks=_marks_of(tr, "upper") if clef == "treble" else None)   # v22ze-325
                     entry = (
                         "    \\new Staff \\with {\n"
                         '      instrumentName = #(ms-nm "' + (_sn := _ly_reg_staff(tr))[0] + '")\n'
@@ -11097,6 +11117,7 @@ class ScoreView(tk.Frame):
                 "articulation",
                 "measures",
                 "time",
+                "clef",
                 "select",
             ][idx]
             # Selection now persists across tab switches on purpose (see
@@ -11253,6 +11274,25 @@ class ScoreView(tk.Frame):
         tk.Label(t5b, textvariable=self._apply_msg, bg=tabbg, fg="#064", font=("TkDefaultFont", 8)).pack(
             side=tk.LEFT, padx=8)
 
+        # -- Tab: Clef (v22ze-325) --------------------------------------------
+        t5c = tk.Frame(nb, bg=tabbg)
+        nb.add(t5c, text="Clef")
+        self._clef_pick_var = tk.StringVar(value="bass")
+        self._clef_sel = None
+        self._clef_sel_var = tk.StringVar(value="No clef selected")
+        tk.Label(t5c, text="  1. Click a clef mark.", bg=tabbg).pack(side=tk.LEFT, padx=(8, 2), pady=6)
+        tk.Label(t5c, textvariable=self._clef_sel_var, bg=tabbg, fg="#064", width=22, anchor="w").pack(side=tk.LEFT)
+        tk.Label(t5c, text="2. Change it to", bg=tabbg).pack(side=tk.LEFT, padx=(8, 2))
+        for _txt, _val in (("Treble", "treble"), ("Bass", "bass")):
+            tk.Radiobutton(t5c, text=_txt, value=_val, variable=self._clef_pick_var, bg=tabbg,
+                           indicatoron=0, padx=8).pack(side=tk.LEFT, padx=1)
+        tk.Button(t5c, text="3. Apply", command=self._apply_clef_change, relief=tk.FLAT, padx=8).pack(
+            side=tk.LEFT, padx=(8, 2))
+        tk.Button(t5c, text="Back to automatic", command=lambda: self._apply_clef_change(auto=True),
+                  relief=tk.FLAT, padx=6).pack(side=tk.LEFT, padx=2)
+        tk.Label(t5c, textvariable=self._apply_msg, bg=tabbg, fg="#064", font=("TkDefaultFont", 8)).pack(
+            side=tk.LEFT, padx=8)
+
         # -- Tab 6: Select ---------------------------------------------------
         t6 = tk.Frame(nb, bg=tabbg)
         nb.add(t6, text="Select")
@@ -11294,7 +11334,7 @@ class ScoreView(tk.Frame):
 
         # ── Mini transport (synced to main app) ──────────────────────────────
         self._nb = nb                  # v22ze-214: editing tabs start off; Select turns them on
-        self._edit_tabs = [t1, t2, t3, t4, t5, t5b]
+        self._edit_tabs = [t1, t2, t3, t4, t5, t5b, t5c]
         for _t in (t1, t2, t3, t4):
             _b = tk.Button(_t, text="Apply to Selection", command=self._apply_selection, relief=tk.FLAT, padx=6,
                            state=tk.DISABLED)
@@ -11920,6 +11960,7 @@ class ScoreView(tk.Frame):
             self._staff_labels = self._make_staff_labels(tracks)
         except Exception:
             self._staff_labels = None
+        self._clef_hits, self._clef_eff = [], {}   # v22ze-325: clickable clef marks, and the clef each bar ends up in
         for ti, tr in enumerate(tracks):
             self._draw_system(c, ti, tr, song, nm, mmap, total_w, tracks)
         if cursor_tick is not None:
@@ -12321,10 +12362,21 @@ class ScoreView(tk.Frame):
 
         if self._single_bass:   # v22ze-324: a single staff in bass clef
             top_clef = "\U0001D122"
+        _mk0 = getattr(tr, "clef_marks", None) or {}   # v22ze-325: the person's clef for bar 1 wins
+        if bt is not None or not self._single_bass:
+            _u0 = (_mk0.get("upper") or {}).get(0)
+            if _u0:
+                top_clef = "\U0001D122" if _u0 == "bass" else "\U0001D11E"
+            _l0 = (_mk0.get("lower") or {}).get(0)
+            if _l0 and grand and bt is not None:
+                bot_clef = "\U0001D122" if _l0 == "bass" else "\U0001D11E"
         clef_x = self.LM + 4
         self._clef_mark(c, clef_x, tt + self.SH * 0.55, tt, top_clef, int(self.SLG * 2.8), "#111")
+        if bt is not None or not self._single_bass:
+            self._reg_clef_hit(tr, "upper", 0, clef_x, tt)
         if grand and bt is not None:
             self._clef_mark(c, clef_x, bt + self.SLG * 1.8, bt, bot_clef, int(self.SLG * 2.8), "#111")
+            self._reg_clef_hit(tr, "lower", 0, clef_x, bt)
 
         # ── Key signature ────────────────────────────────────────────────
         # Draw flats or sharps on the staff lines/spaces at standard positions.
@@ -12702,6 +12754,7 @@ class ScoreView(tk.Frame):
         # per-group split logic below can still see it after `tr = qtr`.
         qtr._prehand_split = getattr(tr, "_prehand_split", False)
         qtr.clef_mode = getattr(tr, "clef_mode", "auto")   # v22ze-324
+        qtr.clef_marks = getattr(tr, "clef_marks", None)   # v22ze-325
         for n in tr.notes:
             cpy = type("QNote", (), {})()
             cpy.tick = int(n.tick)
@@ -12989,6 +13042,21 @@ class ScoreView(tk.Frame):
 
         if bt is None and (getattr(tr, "clef_mode", "auto") in ("treble", "bass") or getattr(self, "_single_bass", False)):
             bass_treble_measures, treble_bass_measures = set(), set()   # v22ze-324: one clef all the way
+        # v22ze-325: clefs the person set.  A bar they set is theirs: the rules no longer decide it.
+        _mk = getattr(tr, "clef_marks", None) or {}
+        if bt is not None or not getattr(self, "_single_bass", False):
+            for _m, _cl in (_mk.get("upper") or {}).items():
+                (treble_bass_measures.add if _cl == "bass" else treble_bass_measures.discard)(_m)
+                _bp0.pop(_m, None)
+            if bt is not None:
+                for _m, _cl in (_mk.get("lower") or {}).items():
+                    (bass_treble_measures.add if _cl == "treble" else bass_treble_measures.discard)(_m)
+                    _bp0.pop(_m, None)
+            if getattr(tr, "clef_marks", None) is not None:
+                self._clef_eff[id(tr.clef_marks)] = {
+                    "upper": ["bass" if _b in treble_bass_measures else "treble" for _b in range(nm)],
+                    "lower": ["treble" if (_b in bass_treble_measures or _b in _bp0) else "bass" for _b in range(nm)],
+                }
         runs = _find_runs(bass_treble_measures | set(_bp0))
         treble_bass_runs = _find_runs(treble_bass_measures)
 
@@ -13051,6 +13119,8 @@ class ScoreView(tk.Frame):
                 dash_x0 = x0
             else:
                 self._clef_mark(c, x0, clef_y, (bt if bt is not None else tt), "𝄞", clef_sz, "black", "clef_change")
+                if bt is not None:
+                    self._reg_clef_hit(tr, "lower", rs, x0, bt)   # v22ze-325
                 dash_x0 = x0 + clef_sz
             # Dashed horizontal line from after clef to end of run
             c.create_line(dash_x0, dash_y, x1, dash_y, fill="#444", width=1, dash=(6, 4))
@@ -13069,6 +13139,8 @@ class ScoreView(tk.Frame):
                     )
                 )
                 self._clef_mark(c, rx, clef_y, (bt if bt is not None else tt), "𝄢", clef_sz, "black", "clef_change")
+                if bt is not None:
+                    self._reg_clef_hit(tr, "lower", (re if _fp else re + 1), rx, bt)   # v22ze-325
 
         # v22ze: symmetric drawing for the RH-too-low case -- same idea,
         # mirrored into the treble staff's vertical band: inline bass
@@ -13088,6 +13160,7 @@ class ScoreView(tk.Frame):
                 dash_x0_tr = x0
             else:
                 self._clef_mark(c, x0, clef_y_tr, tt, "𝄢", clef_sz, "black", "clef_change")
+                self._reg_clef_hit(tr, "upper", rs, x0, tt)   # v22ze-325
                 dash_x0_tr = x0 + clef_sz
             c.create_line(dash_x0_tr, dash_y_tr, x1, dash_y_tr, fill="#444", width=1, dash=(6, 4))
             c.create_line(x1, dash_y_tr, x1, dash_y_tr - self.SLG, fill="#444", width=1)
@@ -13098,6 +13171,7 @@ class ScoreView(tk.Frame):
                     else self._tick_to_x(mmap[-1][2]) - clef_sz * 0.9
                 )
                 self._clef_mark(c, rx, clef_y_tr, tt, "𝄞", clef_sz, "black", "clef_change")
+                self._reg_clef_hit(tr, "upper", re + 1, rx, tt)   # v22ze-325
 
         # ── Pass 1: collect every prospective chord entry without drawing ──
         # v22ze: previously drew each chord's stem direction independently,
@@ -15167,6 +15241,7 @@ class ScoreView(tk.Frame):
         # _draw_chords does, so the hand-split below can trust it.
         qtr._prehand_split = getattr(tr, "_prehand_split", False)
         qtr.clef_mode = getattr(tr, "clef_mode", "auto")   # v22ze-324
+        qtr.clef_marks = getattr(tr, "clef_marks", None)   # v22ze-325
 
         for n in tr.notes:
             cpy = type("QNote", (), {})()
@@ -15415,6 +15490,8 @@ class ScoreView(tk.Frame):
         # same as Delete/Cut measure already were.
         # v22ze-214: a click SELECTS (like the Select tool) on every tab; the Apply
         # buttons act on the selection.  Only "Add notes by clicking" inserts.
+        if self._edit_on and self._active_tool == "clef" and self._click_clef(cx, cy):   # v22ze-325
+            return
         if self._edit_on and self._active_tool == "note_rest" and self._add_var.get():
             self._click_note_rest(cx, cy)
         else:
@@ -15712,6 +15789,65 @@ class ScoreView(tk.Frame):
         self.app._push_undo(RationalizationAction(
             description=desc, before_tracks=snap[0], after_tracks=_copy.deepcopy(song.tracks),
             before_map=snap[1], after_map=_copy.deepcopy(song.rationalized_measure_map)))
+
+    def _reg_clef_hit(self, tr, staff, measure, x, top):   # v22ze-325
+        """Remember where a clef mark sits so a click can pick it; outline it when it is the picked one."""
+        marks = getattr(tr, "clef_marks", None)
+        if marks is None:
+            return
+        u = self.SLG
+        box = (x - 0.2 * u, top - u, x + 2.8 * u, top + self.SH + u)
+        key = (id(marks), staff, measure)
+        self._clef_hits.append((box, key))
+        if getattr(self, "_clef_sel", None) == key:
+            self.canvas.create_rectangle(*box, outline="#1a73e8", width=2, dash=(3, 2), tags="clefsel")
+
+    def _click_clef(self, cx, cy):   # v22ze-325
+        for (x0, y0, x1, y1), key in reversed(getattr(self, "_clef_hits", [])):
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                self._clef_sel = key
+                self._clef_sel_var.set("%s staff, bar %d" % (key[1].capitalize(), key[2] + 1))
+                self._apply_msg.set("")
+                self._draw()
+                return True
+        return False
+
+    def _apply_clef_change(self, auto=False):   # v22ze-325
+        """Change the picked clef mark.  The new clef holds from that bar up to the next place the clef changed,
+        so a mark that then repeats its neighbour simply disappears.  auto=True hands those bars back to the rules."""
+        sel = getattr(self, "_clef_sel", None)
+        if not sel:
+            self._apply_msg.set("Click a clef mark first.")
+            return False
+        mid, staff, m = sel
+        song = self.app.song
+        idx = next((i for i, t in enumerate(song.tracks) if id(getattr(t, "clef_marks", None)) == mid), None)
+        eff = (getattr(self, "_clef_eff", {}).get(mid) or {}).get(staff)
+        if idx is None or not eff or m >= len(eff):
+            self._apply_msg.set("That clef mark is no longer there.")
+            return False
+        new = self._clef_pick_var.get()
+        end = m
+        while end + 1 < len(eff) and eff[end + 1] == eff[m]:
+            end += 1
+        marks = song.tracks[idx].clef_marks
+        before = {k: dict(v) for k, v in marks.items()}
+        after = {k: dict(v) for k, v in marks.items()}
+        for b in range(m, end + 1):
+            if auto:
+                after[staff].pop(b, None)
+            else:
+                after[staff][b] = new
+        if after == before:
+            self._apply_msg.set("Nothing to change.")
+            return False
+        _set_clef_marks(song, idx, after)
+        self.app._push_undo(ClefMarksAction(description="Change clef", track_index=idx, before=before, after=after))
+        self._clef_sel = None
+        self._clef_sel_var.set("No clef selected")
+        self._apply_msg.set("Clef set to automatic." if auto else "Clef changed to %s." % new)
+        self.app._refresh_views()
+        return True
 
     def _shift_pitch(self, semis):   # v22ze-324
         """Selected notes up or down by `semis` half steps (Up/Down = 1, Ctrl+Up/Down = 12).  One Undo step."""
@@ -17411,6 +17547,11 @@ _ONE_TRACK_MSG = ('This file is one track, drawn visually on two staves separate
 _KEYBOARD_PROGRAMS = frozenset(range(0, 8)) | frozenset(range(16, 24))   # same set the Score uses for a grand staff
 
 
+def _marks_of(tr, staff):   # v22ze-325
+    """The clefs the person set on one staff of a track ({bar: clef}), or None."""
+    return (getattr(tr, "clef_marks", None) or {}).get(staff) or None
+
+
 def _track_is_grand(tr):   # v22ze-324
     mode = getattr(tr, "staff_mode", "auto")
     return mode == "grand" or (mode != "single" and tr.program in _KEYBOARD_PROGRAMS)
@@ -18197,6 +18338,23 @@ class EventEditAction:
 
 
 @dataclass
+class ClefMarksAction:
+    """v22ze-325: the clefs the person set inside one track, before and after (found again by track number)."""
+    description: str
+    track_index: int
+    before: dict
+    after: dict
+
+
+def _set_clef_marks(song, index, data):   # v22ze-325
+    """Put `data` into the track's marks IN PLACE: the Score keeps pointing at the same dict."""
+    marks = song.tracks[index].clef_marks
+    for k in ("upper", "lower"):
+        marks[k].clear()
+        marks[k].update(data.get(k, {}))
+
+
+@dataclass
 class PitchShiftAction:
     """v22ze-324: selected notes moved up or down by `delta` half steps.  Undo takes it back; notes are matched by identity."""
     description: str
@@ -18946,6 +19104,9 @@ class MidisoftStudio:
             for n in action.notes:
                 n.pitch -= action.delta
             self._redo_stack.append(action)
+        elif isinstance(action, ClefMarksAction):   # v22ze-325
+            _set_clef_marks(self.song, action.track_index, action.before)
+            self._redo_stack.append(action)
         elif isinstance(action, NoteEditAction):
             # v22ze-34: lightweight per-note undo (add/delete/modify a
             # single note) -- see NoteEditAction docstring. Undo always
@@ -19025,6 +19186,9 @@ class MidisoftStudio:
         elif isinstance(action, PitchShiftAction):   # v22ze-324
             for n in action.notes:
                 n.pitch += action.delta
+            self._undo_stack.append(action)
+        elif isinstance(action, ClefMarksAction):   # v22ze-325
+            _set_clef_marks(self.song, action.track_index, action.after)
             self._undo_stack.append(action)
         elif isinstance(action, NoteEditAction):
             tr = self.song.tracks[action.track_index]
