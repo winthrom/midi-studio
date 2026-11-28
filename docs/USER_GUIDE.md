@@ -213,7 +213,9 @@ When a repair window or a question box opens, it always appears on top of the wi
 
 ## The track list
 
-The list of instruments is a panel that can be **docked** (fixed in the main window) or **floated** (pulled out into its own window). **Right-click an instrument** for a menu: open it in Score, Roll or List; **Rename**; **Delete**; **Mute/Unmute** (silence it); **Solo/Unsolo** (hear only this one); **Arm for Record**.
+The list of instruments is a panel that can be **docked** (fixed in the main window) or **floated** (pulled out into its own window). **Right-click an instrument** for a menu: open it in Score, Roll or List; **Rename**; **Delete**; **Mute/Unmute** (silence it); **Solo/Unsolo** (hear only this one); **Arm for Record**; **Clef** (see below).
+
+**Clef.** A single-line instrument (violin, bass, voice…) is drawn on one staff. **Clef ▸ Auto** chooses treble or bass from the notes (bass when the middle note is below the E under middle C). **Treble** or **Bass** forces that clef for the whole piece, in the Score, in print and in the LilyPond and MusicXML files. A piano-type instrument already has both clefs, so the choice is greyed out. The choice is kept only while the program is open; it is not written into the MIDI file.
 
 # 5. Four ways of looking at the music
 
@@ -250,6 +252,7 @@ Under the buttons there is a row of tabs. When you open a piece, the editing tab
 - **Articulation**: pick a mark such as staccato (short and detached), tenuto or portato. Applying the same mark again to the same notes takes it off. The marks are explained in section 8 (**Marks on notes**).
 - **Measures**: right-click any measure for **Insert**, **Delete** or **Cut**.
 - **Move**: moves the selected notes earlier or later by a step you choose (from a 32nd note up to a whole note). Choose whether to move **these notes only**, **these and the rest of this staff**, or **these and the rest of every staff**. A rest is just the gap between notes, so the rests around the moved notes grow or shrink to match. Moving earlier stops at the previous note. **Remove Rest…** works on a rest you have selected (click it): it can **lengthen the note before it**, **close the gap in this staff** (the later notes move earlier), or **close the gap in every staff**. These really change the music, one **Undo** step each.
+- **Arrow keys**: select notes, then press **Up** or **Down** to move them a half step, or **Ctrl+Up** / **Ctrl+Down** for an octave. Each press can be undone with **Edit ▸ Undo**. The notes are sounded (if *hear notes* is on). Nothing moves if a note would go off the keyboard. Clicking the score first gives it the keyboard.
 - **Select**: **Delete Selected** removes the selected notes. **Clear Selection** un-selects. **Move to Upper Staff** and **Move to Lower Staff** move them to the other hand's staff.
 
 **Wrong staff?** Select the notes, right-click, and choose **Move … selected note(s) to upper staff** or **to lower staff**. Only the staff changes; the sound does not.

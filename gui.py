@@ -2888,6 +2888,7 @@ class Track:
         self.mute = False
         self.solo = False
         self.staff_mode = "auto"  # "auto" | "grand" | "single"
+        self.clef_mode = "auto"   # v22ze-324: "auto" | "treble" | "bass" -- single-staff tracks; NOT written to the file
         self.notes: list[MidiNote] = []
         self.events: list[MidiEvent] = []
         # v22ze-35: notation-only annotations (currently: dynamics
@@ -7480,7 +7481,7 @@ class Song:
 
         _ly_slots = _strike_slots(self, max(1, tpb // NOTATION_DIVISION), tpb, split_close=True)   # v22ze-247, 281
 
-        def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False):
+        def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False):
             """Write a single \\absolute voice variable with per-measure time sigs.
 
             density_map / emit_spacing (v22z): when emit_spacing is True and
@@ -7497,6 +7498,8 @@ class Song:
 
             opposite_clef = "bass" if clef_name == "treble" else "treble"
             clef_enter_at, clef_revert_at = detect_clef_runs(notes, mmap, clef_name)
+            if fixed_clef:   # v22ze-324: the person chose this clef, so no temporary clef changes
+                clef_enter_at, clef_revert_at = set(), set()
 
             # v22ze-71 fix: this used to unconditionally write \clef
             # <clef_name> here, THEN separately, in the per-measure loop
@@ -7826,10 +7829,11 @@ class Song:
                 else:
                     # ── Non-piano: single staff, clef by median pitch ─────────
                     notes = sorted(tr.notes, key=lambda n: n.tick)
-                    clef = clef_for_median(notes)
+                    clef = _track_clef(tr, notes)   # v22ze-324: the person's choice, else by the median pitch
                     print("[LY] Writing single staff")
                     _density_map = compute_measure_density(notes, mmap)
-                    write_voice(f, vbase, notes, clef, mmap, _density_map, emit_spacing=True)
+                    write_voice(f, vbase, notes, clef, mmap, _density_map, emit_spacing=True,
+                                fixed_clef=getattr(tr, "clef_mode", "auto") in ("treble", "bass"))
                     entry = (
                         "    \\new Staff \\with {\n"
                         '      instrumentName = #(ms-nm "' + (_sn := _ly_reg_staff(tr))[0] + '")\n'
@@ -11411,6 +11415,8 @@ class ScoreView(tk.Frame):
         self.canvas.bind("<Delete>", lambda e: self._delete_selected())
         self.canvas.bind("<BackSpace>", lambda e: self._delete_selected())
         self.canvas.bind("<Escape>", lambda e: self._clear_selection())
+        for _key, _n in (("Up", 1), ("Down", -1), ("Control-Up", 12), ("Control-Down", -12)):   # v22ze-324
+            self.canvas.bind("<%s>" % _key, lambda e, n=_n: (self._shift_pitch(n), "break")[1])
 
     def _current_cursor_tick(self):
         """Current transport position, safely, for redraws triggered by
@@ -12203,6 +12209,7 @@ class ScoreView(tk.Frame):
         grand = self._uses_grand_staff(tr)
         tt = self._treble_top(ti, tracks)
         bt = self._bass_top(ti, tracks)  # None for single-staff tracks
+        self._single_bass = (not grand) and _track_clef(tr) == "bass"   # v22ze-324
         fe = self._fe()
         x0 = self.LM + fe  # x where measure 0 downbeat sits
 
@@ -12312,6 +12319,8 @@ class ScoreView(tk.Frame):
             if bass_notes0 and all(n.pitch > 59 for n in bass_notes0):
                 bot_clef = "𝄞"  # LH opens high -- treble clef in bass staff
 
+        if self._single_bass:   # v22ze-324: a single staff in bass clef
+            top_clef = "\U0001D122"
         clef_x = self.LM + 4
         self._clef_mark(c, clef_x, tt + self.SH * 0.55, tt, top_clef, int(self.SLG * 2.8), "#111")
         if grand and bt is not None:
@@ -12692,6 +12701,7 @@ class ScoreView(tk.Frame):
         # code above _draw_system) through this quantization copy so the
         # per-group split logic below can still see it after `tr = qtr`.
         qtr._prehand_split = getattr(tr, "_prehand_split", False)
+        qtr.clef_mode = getattr(tr, "clef_mode", "auto")   # v22ze-324
         for n in tr.notes:
             cpy = type("QNote", (), {})()
             cpy.tick = int(n.tick)
@@ -12977,6 +12987,8 @@ class ScoreView(tk.Frame):
                 _bp0[m_idx] = (ms, _lhn[_k].tick, "first") if _hi[0] else (_lhn[_k].tick, me, "second")
         self._bt_partial = _bp0
 
+        if bt is None and (getattr(tr, "clef_mode", "auto") in ("treble", "bass") or getattr(self, "_single_bass", False)):
+            bass_treble_measures, treble_bass_measures = set(), set()   # v22ze-324: one clef all the way
         runs = _find_runs(bass_treble_measures | set(_bp0))
         treble_bass_runs = _find_runs(treble_bass_measures)
 
@@ -13455,7 +13467,7 @@ class ScoreView(tk.Frame):
             bot_sp, top_sp = -10, -2  # G2 (bottom) to A3 (top)
             mid_sp = -6  # D3 = middle line of bass staff
 
-        if use_bass_clef_in_treble:
+        if use_bass_clef_in_treble or (bt is None and getattr(self, "_single_bass", False)):   # v22ze-324
             sp_to_y = self._sp_to_y_bass
             top_y = tt  # render in treble strip but bass positions
             bot_sp, top_sp = -10, -2
@@ -13745,7 +13757,7 @@ class ScoreView(tk.Frame):
             for lp in range(int(top_sp) + 2, int(pos) + 1, 2):
                 ly = sp_to_y(lp, top_y)
                 c.create_line(nx - nr - 4, ly, nx + nr + 4, ly, fill="black", width=1)
-            if n.pitch == 60:
+            if n.pitch == 60 and not getattr(self, "_single_bass", False):
                 ly = self._sp_to_y_treble(0, tt)
                 c.create_line(nx - nr - 4, ly, nx + nr + 4, ly, fill="black", width=1)
             # v22ze fix: courtesy-accidental suppression. Without
@@ -14948,7 +14960,7 @@ class ScoreView(tk.Frame):
 
             pos, _ = note_staff_pos(note, _song_uses_flats(self.app.song))
             tracks = self.app.song.tracks
-            use_treble = pos >= 2
+            use_treble = pos >= 2 and not getattr(self, "_single_bass", False)   # v22ze-324
             _ft = hand_of.get(id(note)) if hand_of else None   # v22ze-243: the hand the note head is drawn in
             if _ft is not None:
                 _sp2y, _topy, _b1, _b2, _b3, _b4, use_treble = self._clef_branch_for_chord(
@@ -14961,6 +14973,8 @@ class ScoreView(tk.Frame):
                 tie_above = pos >= 5.5
             else:
                 bt_y = self._bass_top(ti, tracks)
+                if bt_y is None and getattr(self, "_single_bass", False):   # v22ze-324
+                    bt_y = self._treble_top(ti, tracks)
                 if bt_y is None:
                     continue  # single-staff track — skip bass ties
                 y = self._sp_to_y_bass(pos, bt_y)
@@ -15152,6 +15166,7 @@ class ScoreView(tk.Frame):
         # v22ze-37 fix: carry the pre-hand-split tag through, same as
         # _draw_chords does, so the hand-split below can trust it.
         qtr._prehand_split = getattr(tr, "_prehand_split", False)
+        qtr.clef_mode = getattr(tr, "clef_mode", "auto")   # v22ze-324
 
         for n in tr.notes:
             cpy = type("QNote", (), {})()
@@ -15697,6 +15712,30 @@ class ScoreView(tk.Frame):
         self.app._push_undo(RationalizationAction(
             description=desc, before_tracks=snap[0], after_tracks=_copy.deepcopy(song.tracks),
             before_map=snap[1], after_map=_copy.deepcopy(song.rationalized_measure_map)))
+
+    def _shift_pitch(self, semis):   # v22ze-324
+        """Selected notes up or down by `semis` half steps (Up/Down = 1, Ctrl+Up/Down = 12).  One Undo step."""
+        sel = self._live_selection()
+        if not sel:
+            self._apply_msg.set("Select notes first, then press the arrow keys.")
+            return False
+        if min(n.pitch for n in sel) + semis < 0 or max(n.pitch for n in sel) + semis > 127:
+            self._apply_msg.set("Cannot go further: a note would leave the keyboard (0 to 127).")
+            return False
+        for n in sel:
+            n.pitch += semis
+        what = "an octave" if abs(semis) == 12 else "a half step"
+        desc = "Move %d note(s) %s %s" % (len(sel), "up" if semis > 0 else "down", what)
+        self.app._push_undo(PitchShiftAction(description=desc, notes=list(sel), delta=semis))
+        self.app.song.modified = True
+        self.app._update_title()
+        self._apply_msg.set(desc)
+        self.app._refresh_views()
+        try:
+            self.app._hear_notes(sel)
+        except Exception:
+            pass
+        return True
 
     def _move_selection(self, sign):
         song = self.app.song
@@ -17372,6 +17411,23 @@ _ONE_TRACK_MSG = ('This file is one track, drawn visually on two staves separate
 _KEYBOARD_PROGRAMS = frozenset(range(0, 8)) | frozenset(range(16, 24))   # same set the Score uses for a grand staff
 
 
+def _track_is_grand(tr):   # v22ze-324
+    mode = getattr(tr, "staff_mode", "auto")
+    return mode == "grand" or (mode != "single" and tr.program in _KEYBOARD_PROGRAMS)
+
+
+def _track_clef(tr, notes=None):   # v22ze-324
+    """"treble" or "bass" for a single-staff track: the person's choice, else by the middle pitch (below 57 = bass)."""
+    mode = getattr(tr, "clef_mode", "auto")
+    if mode in ("treble", "bass"):
+        return mode
+    ns = tr.notes if notes is None else notes
+    if not ns:
+        return "treble"
+    p = sorted(n.pitch for n in ns)
+    return "bass" if p[len(p) // 2] < 57 else "treble"
+
+
 def _is_one_keyboard_track(song):   # v22ze-293
     for t in song.tracks:
         mode = getattr(t, "staff_mode", "auto")
@@ -18141,6 +18197,14 @@ class EventEditAction:
 
 
 @dataclass
+class PitchShiftAction:
+    """v22ze-324: selected notes moved up or down by `delta` half steps.  Undo takes it back; notes are matched by identity."""
+    description: str
+    notes: list
+    delta: int
+
+
+@dataclass
 class ThinAction:
     """v22ze-204: one Fix Chords change.  Forward = take 'removed' notes out and put 'added' notes in
     (and set roll marks); Undo does the reverse.  Notes are matched by identity."""
@@ -18878,6 +18942,10 @@ class MidisoftStudio:
         elif isinstance(action, ThinAction):   # v22ze-204
             _thin_swap(self.song, action.removed, action.added, action.rolls, True)
             self._redo_stack.append(action)
+        elif isinstance(action, PitchShiftAction):   # v22ze-324
+            for n in action.notes:
+                n.pitch -= action.delta
+            self._redo_stack.append(action)
         elif isinstance(action, NoteEditAction):
             # v22ze-34: lightweight per-note undo (add/delete/modify a
             # single note) -- see NoteEditAction docstring. Undo always
@@ -18953,6 +19021,10 @@ class MidisoftStudio:
             self.song.rationalized_measure_map = None   # v22l: force grid rebuild
         elif isinstance(action, ThinAction):   # v22ze-204
             _thin_swap(self.song, action.removed, action.added, action.rolls, False)
+            self._undo_stack.append(action)
+        elif isinstance(action, PitchShiftAction):   # v22ze-324
+            for n in action.notes:
+                n.pitch += action.delta
             self._undo_stack.append(action)
         elif isinstance(action, NoteEditAction):
             tr = self.song.tracks[action.track_index]
@@ -21026,6 +21098,14 @@ class MidisoftStudio:
                     self._score_view._draw() if self._score_view and
                         self._score_view.winfo_exists() else None
                 ))
+            # v22ze-324: the clef of a single-staff instrument
+            _cm = getattr(tr, "clef_mode", "auto")
+            _sub = tk.Menu(m, tearoff=0)
+            for _k, _lbl in (("auto", "Auto (from the notes)"), ("treble", "Treble"), ("bass", "Bass")):
+                _sub.add_command(label=("\u2713 " if _cm == _k else "    ") + _lbl,
+                                 command=lambda k=_k, t=tr: self._set_track_clef(t, k))
+            m.add_cascade(label="Clef" + ("  (a piano has both)" if _track_is_grand(tr) else ""), menu=_sub,
+                          state=(tk.DISABLED if _track_is_grand(tr) else tk.NORMAL))
         _popup_menu_safe(m, event.x_root, event.y_root)
 
     # ── Status bar ────────────────────────────────────────────────────────────
@@ -21828,6 +21908,13 @@ class MidisoftStudio:
         if self._score_view and self._score_view.winfo_exists():
             self._score_view._last_sr = None   # staff height may have changed
             self._score_view._draw()
+
+    def _set_track_clef(self, tr, mode):   # v22ze-324
+        """Treble, Bass or Auto for one single-staff track.  Kept while the program is open; not saved in the file."""
+        if mode not in ("auto", "treble", "bass"):
+            return
+        tr.clef_mode = mode
+        self._refresh_views()
 
     def _ask_staff_type(self, tr):
         """Show a small dialog to choose grand staff or single staff.
