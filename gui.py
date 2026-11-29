@@ -11279,6 +11279,7 @@ class ScoreView(tk.Frame):
         nb.add(t5c, text="Clef")
         self._clef_pick_var = tk.StringVar(value="bass")
         self._clef_sel = None
+        self._clef_tab = t5c
         self._clef_sel_var = tk.StringVar(value="No clef selected")
         tk.Label(t5c, text="  1. Click a clef mark.", bg=tabbg).pack(side=tk.LEFT, padx=(8, 2), pady=6)
         tk.Label(t5c, textvariable=self._clef_sel_var, bg=tabbg, fg="#064", width=22, anchor="w").pack(side=tk.LEFT)
@@ -15490,7 +15491,8 @@ class ScoreView(tk.Frame):
         # same as Delete/Cut measure already were.
         # v22ze-214: a click SELECTS (like the Select tool) on every tab; the Apply
         # buttons act on the selection.  Only "Add notes by clicking" inserts.
-        if self._edit_on and self._active_tool == "clef" and self._click_clef(cx, cy):   # v22ze-325
+        _adding = self._edit_on and self._active_tool == "note_rest" and self._add_var.get()
+        if not _adding and self._click_clef(cx, cy):   # v22ze-325a: a click on a clef mark picks it, on any tab
             return
         if self._edit_on and self._active_tool == "note_rest" and self._add_var.get():
             self._click_note_rest(cx, cy)
@@ -15806,6 +15808,12 @@ class ScoreView(tk.Frame):
         for (x0, y0, x1, y1), key in reversed(getattr(self, "_clef_hits", [])):
             if x0 <= cx <= x1 and y0 <= cy <= y1:
                 self._clef_sel = key
+                if not self._edit_on:   # v22ze-325a: picking a clef starts editing and shows the Clef tab
+                    self._set_edit(True)
+                try:
+                    self._nb.select(self._clef_tab)
+                except Exception:
+                    pass
                 self._clef_sel_var.set("%s staff, bar %d" % (key[1].capitalize(), key[2] + 1))
                 self._apply_msg.set("")
                 self._draw()
