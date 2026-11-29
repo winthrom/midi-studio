@@ -284,6 +284,9 @@ a PIG result is quoted. Odd-numbered pieces are for development, even-numbered a
 0.4.1 is tagged. 0.4.2 is the security work and any fixes it requires (decided 2026-11-19), plus steps 1 to 3 of the piano
 roll plan below (decided 2026-11-21). Fixes to a patch are numbered with letters (312a, 312b ...). Remaining security work
 (about 3 or 4 patches): how `midi_io.py` starts TiMidity, file-path handling, the problem-report zip, broken MIDI files.
+Decided 2026-11-29: 0.4.2 ALSO includes the clef, octave-mark and arrow-key work (patches 324 to 326) and all four lyric
+stages: (1) read, show and keep lyric events and .kar files, (2) a karaoke window with syllable highlight, (3) lyrics in
+print, LilyPond and MusicXML, (4) typing and editing lyrics. Transpose for singers comes after (not yet scheduled).
 
 1. **Security hardening** (first pass done 2026-11-18, code search plus reading the network and program-launch places; no
    dedicated audit yet). Found clean: no eval, exec, pickle or shell strings; programs are started with argument lists;
@@ -317,7 +320,13 @@ roll plan below (decided 2026-11-21). Fixes to a patch are numbered with letters
      external programs get the clean environment; Print cleans up after itself.  LilyPond text injection was tested with
      LilyPond 2.24.3 and does not work against our output; LilyPond's own safe mode no longer exists (removed in 2.23.12), so
      the escaping in to_ly() is the only defence and is covered by tests/test_export_safety.py.  There is no file drag-in.
-   - Still to review: what the problem-report zip contains (personal paths in the logs, the temporary copy of the piece).
+   - Problem-report zip done (v22ze-327): the window lists exactly what goes in (the zip is written from that same list,
+     `sys_platform.build_report_plan` / `write_report_zip`, and a test checks they match); home folder, user name and
+     computer name are replaced; piece file names become file-1.mid ...; the temporary copy is always deleted; the original
+     goes in as piece-original.mid; limits: note 20,000 characters, logs 2 MiB each (newest part), 20 logs, pieces 10 MiB.
+     Names are replaced only where recognised (known extensions, the user's own names); MIDI contents are not altered.
+   - Still to do: one table of every input limit (text boxes, counts) with just-under and just-over tests; an optional
+     deeper fuzz round (Score drawing, Separate Hands and Quantize on strange-but-valid files).
    - On GitHub (maintainer, free for a public repository): switch on Dependabot alerts and CodeQL in Settings > Code security.
 2. **Help with the browser closed, Linux (FIXED, v22ze-304/305, tested 2026-11-20 on two Kubuntu machines, one with snap
    Firefox).** Cause: the AppImage mounts itself under /tmp, and a snap browser cannot see that /tmp. The guide is now copied

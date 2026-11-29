@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 
 # Application identity (update APP_VERSION each release)
-APP_VERSION = "22ze-325a"
+APP_VERSION = "22ze-327"
 APP_RELEASE = "0.4.2-dev"
 APP_FULL_NAME = "Midi-Studio — a Synthesizer in the Spirit of MidiSoft Studio4"
 APP_TIMESTAMP = "2026-11-23"  # build date (was: launch time)
@@ -210,6 +210,208 @@ def remove_old_temp_files(prefix, suffix, max_age_seconds=86400, directory=None)
         except OSError:
             continue
     return removed
+
+
+# ---- v22ze-327: the problem-report zip --------------------------------------------------------------------------------
+REPORT_MAX_NOTE_CHARS = 20000                 # the person's note
+REPORT_MAX_LOGS = 20                          # the program keeps 20 anyway
+REPORT_MAX_LOG_BYTES = 2 * 1024 * 1024        # per log: the newest part is kept
+REPORT_MAX_PIECE_BYTES = 10 * 1024 * 1024     # a bigger piece is left out, with a sentence saying so
+_REPORT_EXTS = (".mid", ".midi", ".kar", ".rmi", ".mxl", ".musicxml", ".xml", ".ly", ".pdf", ".brf")
+
+
+def check_report_note(text):
+    """None when the note may go in the report; otherwise one plain sentence."""
+    if len(text or "") > REPORT_MAX_NOTE_CHARS:
+        return "Your note is longer than %d characters. Please shorten it." % REPORT_MAX_NOTE_CHARS
+    return None
+
+
+def _personal_names():
+    homes, words = [], set()
+    home = os.path.expanduser("~")
+    if home and home != "~":
+        homes.append(home)
+        words.add(os.path.basename(home.rstrip("/\\")))
+    try:
+        import getpass
+        words.add(getpass.getuser())
+    except Exception:
+        pass
+    try:
+        import socket
+        words.add(socket.gethostname().split(".")[0])
+    except Exception:
+        pass
+    return homes, sorted(w for w in words if w)
+
+
+def scrub_report_text(text, homes=None, words=None):
+    """Replace the home folder, any /home/<name>, /Users/<name> or C:\\Users\\<name>, the user name and the computer name."""
+    import re
+    if homes is None or words is None:
+        h, w = _personal_names()
+        homes = h if homes is None else homes
+        words = w if words is None else words
+    t = str(text)
+    for h in sorted(homes, key=len, reverse=True):
+        for form in {h, h.replace("\\", "/"), h.replace("/", "\\")}:
+            if form:
+                t = t.replace(form, "~")
+    t = re.sub(r"(?i)/(?:home|Users)/[^/\s\"']+", "~", t)
+    t = re.sub(r"(?i)[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s\"']+", "~", t)
+    for w in words:
+        if len(w) >= 3:
+            t = re.sub(r"(?i)(?<![A-Za-z0-9])" + re.escape(w) + r"(?![A-Za-z0-9])", "<name>", t)
+    return t
+
+
+def _file_like(s):
+    return isinstance(s, str) and "\n" not in s and 0 < len(s) <= 300 and s.lower().endswith(_REPORT_EXTS)
+
+
+def _collect_names(obj, found):
+    if isinstance(obj, str):
+        if _file_like(obj):
+            found.setdefault(os.path.basename(obj.replace("\\", "/")), None)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _collect_names(v, found)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            _collect_names(v, found)
+
+
+def _clean_value(obj, aliases, homes, words):
+    import re
+    if isinstance(obj, str):
+        if _file_like(obj):
+            return aliases[os.path.basename(obj.replace("\\", "/"))]
+        s = obj
+        for k in sorted(aliases, key=len, reverse=True):
+            s = s.replace(k, aliases[k])
+
+        def other(m):
+            nm = m.group(0)
+            if re.match(r"(?i)^file-\d+\.", nm) or nm.lower().endswith(".py"):
+                return nm
+            if nm not in aliases:
+                aliases[nm] = "file-%d%s" % (len(aliases) + 1, os.path.splitext(nm)[1].lower())
+            return aliases[nm]
+        s = re.sub(r"(?i)[^\s\"'/\\:<>|*?]+\.(?:mid|midi|kar|rmi|mxl|musicxml|xml|ly|pdf|brf)\b", other, s)
+        return scrub_report_text(s, homes, words)
+    if isinstance(obj, dict):
+        return {_clean_value(k, aliases, homes, words): _clean_value(v, aliases, homes, words) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_clean_value(v, aliases, homes, words) for v in obj]
+    return obj
+
+
+def _read_tail(path, limit):
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        fh.seek(max(0, size - limit))
+        data = fh.read()
+    if size > limit and b"\n" in data:
+        data = data.split(b"\n", 1)[1]            # drop the half line at the cut
+    return data.decode("utf-8", "replace")
+
+
+def build_report_plan(note, system_lines, log_paths, piece_now=None, piece_path=None, include_piece=False, homes=None, words=None):
+    """What goes into the report zip, as ([(member name, bytes, what it is)], [sentences about anything left out]).
+    The window shows this list and write_report_zip() writes exactly it."""
+    import json
+    if homes is None or words is None:
+        h, w = _personal_names()
+        homes = h if homes is None else homes
+        words = w if words is None else words
+    plan, notes = [], []
+    plan.append(("description.txt", (str(note).strip() + "\n").encode("utf-8"), "Your note, exactly as you typed it."))
+    sysn = scrub_report_text("\n".join(system_lines) + "\n", homes, words)
+    plan.append(("system.txt", sysn.encode("utf-8"), "Program version, system, Python and Tk versions, screen size, "
+                 "and how big the open piece is (counts only, no music)."))
+    parsed = []                                   # [(member, [object or raw string])]
+    found = {}
+    for i, p in enumerate(list(log_paths)[-REPORT_MAX_LOGS:]):
+        try:
+            text = _read_tail(p, REPORT_MAX_LOG_BYTES)
+        except OSError:
+            continue
+        base = os.path.basename(p)
+        import re
+        member = "logs/" + base if re.match(r"^session-\d{8}-\d{6}\.jsonl$", base) else "logs/log-%02d.jsonl" % (i + 1)
+        items = []
+        for ln in text.split("\n"):
+            if not ln.strip():
+                continue
+            try:
+                ob = json.loads(ln)
+            except ValueError:
+                ob = ln
+            _collect_names(ob, found)
+            items.append(ob)
+        parsed.append((member, items))
+    aliases = {}
+    for nm in found:
+        aliases[nm] = "file-%d%s" % (len(aliases) + 1, os.path.splitext(nm)[1].lower())
+    for member, items in parsed:
+        lines = []
+        for ob in items:
+            c = _clean_value(ob, aliases, homes, words)
+            lines.append(c if isinstance(c, str) else json.dumps(c, default=str))
+        data = ("\n".join(lines) + "\n").encode("utf-8")
+        while len(data) > REPORT_MAX_LOG_BYTES and len(lines) > 1:   # cleaning can make a line longer: keep the newest part
+            lines = lines[len(lines) // 10 + 1:]
+            data = ("\n".join(lines) + "\n").encode("utf-8")
+        plan.append((member, data, "What the program did in one session (menu items, counts, errors). "
+                     "Your home folder, user name and file names are replaced."))
+    if include_piece:
+        if piece_now:
+            if len(piece_now) > REPORT_MAX_PIECE_BYTES:
+                notes.append("The piece as it is now is over %d MB, so it is left out." % (REPORT_MAX_PIECE_BYTES // 1048576))
+            else:
+                plan.append(("piece-as-it-is-now.mid", bytes(piece_now), "The open piece as it is now, written as a MIDI file. "
+                             "This is your music, and its own track names and text are not changed."))
+        if piece_path and os.path.isfile(piece_path):
+            try:
+                big = os.path.getsize(piece_path) > REPORT_MAX_PIECE_BYTES
+            except OSError:
+                big = True
+            if big:
+                notes.append("The original file is over %d MB (or could not be read), so it is left out." % (REPORT_MAX_PIECE_BYTES // 1048576))
+            else:
+                try:
+                    with open(piece_path, "rb") as fh:
+                        plan.append(("piece-original.mid", fh.read(), "The file you opened, unchanged. This is your music, "
+                                     "and its own track names and text are not changed. Its name is not kept."))
+                except OSError:
+                    notes.append("The original file could not be read, so it is left out.")
+    return plan, notes
+
+
+def next_report_path(folder, stamp):
+    """folder/midistudio-report-<stamp>.zip, or -2, -3 ... when that name is already taken (a report is never overwritten)."""
+    base = os.path.join(folder, "midistudio-report-" + stamp)
+    for n in range(1, 100):
+        p = base + (".zip" if n == 1 else "-%d.zip" % n)
+        if not os.path.lexists(p):
+            return p
+    raise OSError("There are already too many reports with that time in the name.")
+
+
+def write_report_zip(path, plan):
+    """Write exactly `plan` as a zip at `path`, through a temporary file (a failure leaves nothing half-written)."""
+    import zipfile
+    err = check_save_path(path)
+    if err:
+        raise OSError(err)
+
+    def _w(tmp):
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data, _what in plan:
+                z.writestr(name, data)
+    atomic_write(path, _w)
 
 
 def fetch_latest_release(url=None, timeout=6):

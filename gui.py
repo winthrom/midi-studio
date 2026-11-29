@@ -278,11 +278,15 @@ from sys_platform import (
     LIONS_DONATE_URL,
     LIONS_WEBSITE_URL,
     atomic_write,
+    build_report_plan,
     check_midi_path,
+    check_report_note,
     check_save_path,
     fetch_latest_release,
+    next_report_path,
     remove_old_temp_files,
     safe_release_url,
+    write_report_zip,
     update_is_newer,
 )
 
@@ -2892,6 +2896,9 @@ class Track:
         # v22ze-325: clefs the person set inside the piece: {"upper": {bar: "treble"|"bass"}, "lower": {...}}.
         # One entry per bar, so a chosen clef holds until the next bar the person (or the rules) changed.  Memory only.
         self.clef_marks = {"upper": {}, "lower": {}}
+        # v22ze-326: octave marks the person set: {"upper": [[tick_from, tick_to, shift]], "lower": [...]}.
+        # shift 12 = 8va, 24 = 15ma (written lower), -12 = 8vb, -24 = 15mb (written higher), 0 = none (no automatic 8va here).
+        self.ottava_marks = {"upper": [], "lower": []}
         self.notes: list[MidiNote] = []
         self.events: list[MidiEvent] = []
         # v22ze-35: notation-only annotations (currently: dynamics
@@ -7485,7 +7492,7 @@ class Song:
         _ly_slots = _strike_slots(self, max(1, tpb // NOTATION_DIVISION), tpb, split_close=True)   # v22ze-247, 281
 
         def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False,
-                        marks=None):
+                        marks=None, omarks=None):
             """Write a single \\absolute voice variable with per-measure time sigs.
 
             density_map / emit_spacing (v22z): when emit_spacing is True and
@@ -7549,6 +7556,14 @@ class Song:
                 for _b, (_nm, _hp) in _auto_dynamic_marks(notes, mmap).items():
                     _auto_marks[_b] = ("\\" + _nm if _nm else "") + ("\\<" if _hp == "<" else "\\>" if _hp == ">" else "")
             _ott_levels = _ly_ottava_levels(notes, mmap, clef_name, clef_enter_at, clef_revert_at)
+            if omarks:   # v22ze-326: octave marks the person set win over the rules (whole bars in print)
+                for _mi, _ms, _me, *_r in mmap:
+                    _hit = [s for (a, b, s) in omarks if a < _me and b > _ms]
+                    if _hit:
+                        if _hit[-1] == 0:
+                            _ott_levels.pop(_mi, None)
+                        else:
+                            _ott_levels[_mi] = _hit[-1] // 12
             _ott_now = 0
             prev_num, prev_den = None, None  # force \time on first measure
 
@@ -7784,8 +7799,10 @@ class Song:
                         _density_map,
                         emit_spacing=True,
                         marks=_marks_of(tr_rh, "upper"),   # v22ze-325
+                        omarks=_octave_of(tr_rh, "upper"),   # v22ze-326
                     )
-                    write_voice(f, v_bass, notes_lh, "bass", mmap, marks=_marks_of(tr_rh, "lower"))
+                    write_voice(f, v_bass, notes_lh, "bass", mmap, marks=_marks_of(tr_rh, "lower"),
+                                omarks=_octave_of(tr_rh, "lower"))
                     entry = (
                         "    \\new PianoStaff <<\n"
                         "      \\new Staff \\with {\n"
@@ -7831,8 +7848,10 @@ class Song:
                         _density_map,
                         emit_spacing=True,
                         marks=_marks_of(tr, "upper"),   # v22ze-325
+                        omarks=_octave_of(tr, "upper"),   # v22ze-326
                     )
-                    write_voice(f, v_bass, b_notes, "bass", mmap, marks=_marks_of(tr, "lower"))
+                    write_voice(f, v_bass, b_notes, "bass", mmap, marks=_marks_of(tr, "lower"),
+                                omarks=_octave_of(tr, "lower"))
                     entry = (
                         "    \\new PianoStaff <<\n"
                         "      \\new Staff \\with {\n"
@@ -7853,7 +7872,8 @@ class Song:
                     _density_map = compute_measure_density(notes, mmap)
                     write_voice(f, vbase, notes, clef, mmap, _density_map, emit_spacing=True,
                                 fixed_clef=getattr(tr, "clef_mode", "auto") in ("treble", "bass"),
-                                marks=_marks_of(tr, "upper") if clef == "treble" else None)   # v22ze-325
+                                marks=_marks_of(tr, "upper") if clef == "treble" else None,   # v22ze-325
+                                omarks=_octave_of(tr, "upper"))   # v22ze-326
                     entry = (
                         "    \\new Staff \\with {\n"
                         '      instrumentName = #(ms-nm "' + (_sn := _ly_reg_staff(tr))[0] + '")\n'
@@ -11118,6 +11138,7 @@ class ScoreView(tk.Frame):
                 "measures",
                 "time",
                 "clef",
+                "octave",
                 "select",
             ][idx]
             # Selection now persists across tab switches on purpose (see
@@ -11294,6 +11315,21 @@ class ScoreView(tk.Frame):
         tk.Label(t5c, textvariable=self._apply_msg, bg=tabbg, fg="#064", font=("TkDefaultFont", 8)).pack(
             side=tk.LEFT, padx=8)
 
+        # -- Tab: Octave (v22ze-326) -------------------------------------------
+        t5d = tk.Frame(nb, bg=tabbg)
+        nb.add(t5d, text="Octave")
+        self._oct_tab = t5d
+        self._oct_var = tk.StringVar(value="8va")
+        tk.Label(t5d, text="  1. Select notes (or click a bracket).", bg=tabbg).pack(side=tk.LEFT, padx=(8, 2), pady=6)
+        tk.Label(t5d, text="2. Choose", bg=tabbg).pack(side=tk.LEFT, padx=(8, 2))
+        for _txt, _val in (("8va", "8va"), ("8vb", "8vb"), ("15ma", "15ma"), ("15mb", "15mb"), ("None", "none")):
+            tk.Radiobutton(t5d, text=_txt, value=_val, variable=self._oct_var, bg=tabbg,
+                           indicatoron=0, padx=8).pack(side=tk.LEFT, padx=1)
+        tk.Button(t5d, text="3. Apply", command=self._apply_octave, relief=tk.FLAT, padx=8).pack(
+            side=tk.LEFT, padx=(8, 2))
+        tk.Label(t5d, textvariable=self._apply_msg, bg=tabbg, fg="#064", font=("TkDefaultFont", 8)).pack(
+            side=tk.LEFT, padx=8)
+
         # -- Tab 6: Select ---------------------------------------------------
         t6 = tk.Frame(nb, bg=tabbg)
         nb.add(t6, text="Select")
@@ -11335,7 +11371,7 @@ class ScoreView(tk.Frame):
 
         # ── Mini transport (synced to main app) ──────────────────────────────
         self._nb = nb                  # v22ze-214: editing tabs start off; Select turns them on
-        self._edit_tabs = [t1, t2, t3, t4, t5, t5b, t5c]
+        self._edit_tabs = [t1, t2, t3, t4, t5, t5b, t5c, t5d]
         for _t in (t1, t2, t3, t4):
             _b = tk.Button(_t, text="Apply to Selection", command=self._apply_selection, relief=tk.FLAT, padx=6,
                            state=tk.DISABLED)
@@ -11961,6 +11997,7 @@ class ScoreView(tk.Frame):
             self._staff_labels = self._make_staff_labels(tracks)
         except Exception:
             self._staff_labels = None
+        self._ott_hits, self._note_info = [], {}   # v22ze-326: clickable 8va brackets; each note's track and staff
         self._clef_hits, self._clef_eff = [], {}   # v22ze-325: clickable clef marks, and the clef each bar ends up in
         for ti, tr in enumerate(tracks):
             self._draw_system(c, ti, tr, song, nm, mmap, total_w, tracks)
@@ -12756,6 +12793,7 @@ class ScoreView(tk.Frame):
         qtr._prehand_split = getattr(tr, "_prehand_split", False)
         qtr.clef_mode = getattr(tr, "clef_mode", "auto")   # v22ze-324
         qtr.clef_marks = getattr(tr, "clef_marks", None)   # v22ze-325
+        qtr.ottava_marks = getattr(tr, "ottava_marks", None)   # v22ze-326
         for n in tr.notes:
             cpy = type("QNote", (), {})()
             cpy.tick = int(n.tick)
@@ -13045,6 +13083,7 @@ class ScoreView(tk.Frame):
             bass_treble_measures, treble_bass_measures = set(), set()   # v22ze-324: one clef all the way
         # v22ze-325: clefs the person set.  A bar they set is theirs: the rules no longer decide it.
         _mk = getattr(tr, "clef_marks", None) or {}
+        self._cur_owner = id(tr.clef_marks) if getattr(tr, "clef_marks", None) is not None else None   # v22ze-326
         if bt is not None or not getattr(self, "_single_bass", False):
             for _m, _cl in (_mk.get("upper") or {}).items():
                 (treble_bass_measures.add if _cl == "bass" else treble_bass_measures.discard)(_m)
@@ -13284,7 +13323,8 @@ class ScoreView(tk.Frame):
         # v22ze-147: very high passages are DISPLAYED 8va / 15ma (the copy of
         # each note used for drawing is lowered; the real notes never change).
         _ottava_runs = self._apply_ottava(
-            entries, mmap, bass_treble_measures, treble_bass_measures, _use_flats, tt, bt
+            entries, mmap, bass_treble_measures, treble_bass_measures, _use_flats, tt, bt,
+            getattr(tr, "ottava_marks", None)   # v22ze-326
         )
 
         # ── Pass 2: predict beam groups and their shared stem direction ──
@@ -13382,7 +13422,7 @@ class ScoreView(tk.Frame):
         self._draw_dynamics(c, tr, tt, bt, tpb, mmap)
         self._draw_auto_dynamics(c, tr, tt, bt, mmap)   # v22ze-248
 
-    def _apply_ottava(self, entries, mmap, bass_treble_measures, treble_bass_measures, use_flats, tt, bt):
+    def _apply_ottava(self, entries, mmap, bass_treble_measures, treble_bass_measures, use_flats, tt, bt, marks=None):
         """v22ze-147: find runs of chords sitting far above the staff and lower
         their DISPLAY pitch by one octave (8va) or two (15ma).  Only the
         render-only note copies are changed.  Returns a list of
@@ -13421,8 +13461,12 @@ class ScoreView(tk.Frame):
                 else:
                     chords.append([t0, list(notes)])
 
+            _rng = list((marks or {}).get("upper" if hand else "lower") or [])   # v22ze-326: the person's octave marks
+
             def eligible(t0):
                 m = meas(t0)
+                if any(a <= t0 < b for a, b, _s in _rng):   # v22ze-326: the person decided this stretch
+                    return False
                 if hand:
                     return treble_bass_measures is None or m not in treble_bass_measures
                 _pq2 = (getattr(self, "_bt_partial", None) or {}).get(m)  # v22ze-175
@@ -13462,23 +13506,51 @@ class ScoreView(tk.Frame):
                 y_br = max(28, y_note - 1.9 * self.SLG)  # 28 keeps clear of the measure strip
                 last = run[-1]
                 t_end = last[0] + min(max(int(n.duration) for n in last[1]), self.app.song.ticks_per_beat)
-                result.append((run[0][0], t_end, shift, y_br))
+                result.append((run[0][0], t_end, shift, y_br, "upper" if hand else "lower"))
+            # v22ze-326: octave marks the person set on this staff (shift 0 = "no 8va here": the rules skip it above)
+            _top = tt if hand else bt
+            for a, b, sh in _rng:
+                inside = [cc for cc in chords if a <= cc[0] < b]
+                if sh == 0 or not inside or _top is None:
+                    continue
+                for cc in inside:
+                    for n in cc[1]:
+                        n.pitch = max(0, min(127, n.pitch - sh))
+                _m0 = meas(inside[0][0])
+                if hand:
+                    _bass = treble_bass_measures is not None and _m0 in treble_bass_measures
+                else:
+                    _bass = _m0 not in bass_treble_measures
+                _fn = self._sp_to_y_bass if _bass else self._sp_to_y_treble
+                _pos = [note_staff_pos(n, use_flats)[0] for cc in inside for n in cc[1]]
+                if sh > 0:
+                    y_br = max(28, min(_fn(max(_pos), _top), _top) - 1.9 * self.SLG)
+                else:
+                    y_br = max(_fn(min(_pos), _top), _top + self.SH) + 1.9 * self.SLG
+                last = inside[-1]
+                t_end = last[0] + min(max(int(n.duration) for n in last[1]), self.app.song.ticks_per_beat)
+                result.append((inside[0][0], t_end, sh, y_br, "upper" if hand else "lower"))
         return result
 
     def _draw_ottava(self, c, runs):
         """v22ze-147: dashed 8va / 15ma bracket with an end hook."""
-        for t0, t1, shift, y in runs or []:
-            label = "15ma" if shift == 24 else "8va"
+        for _run in runs or []:   # v22ze-326: shift < 0 is 8vb / 15mb, drawn below the staff
+            t0, t1, shift, y = _run[:4]
+            _staff = _run[4] if len(_run) > 4 else "upper"
+            _below = shift < 0
+            label = ("15mb" if _below else "15ma") if abs(shift) == 24 else ("8vb" if _below else "8va")
             x0 = self._tick_to_x(t0) - int(self.SLG * 0.9)
             x1 = max(self._tick_to_x(t1), x0 + int(self.SLG * 4))
-            lw = int(self.SLG * (3.4 if shift == 24 else 2.6))
+            lw = int(self.SLG * (3.4 if abs(shift) == 24 else 2.6))
             c.create_text(
                 x0, y, text=label, anchor="w", fill="black",
                 font=("serif", max(8, int(self.SLG * 1.05)), "italic bold"),
                 tags="ottava",
             )
             c.create_line(x0 + lw, y, x1, y, fill="#222", width=1, dash=(5, 3), tags="ottava")
-            c.create_line(x1, y, x1, y + int(self.SLG * 0.9), fill="#222", width=1, tags="ottava")
+            c.create_line(x1, y, x1, y + (-1 if _below else 1) * int(self.SLG * 0.9), fill="#222", width=1, tags="ottava")
+            self._ott_hits.append(((x0, y - self.SLG, x1, y + self.SLG),   # a click picks the notes under the bracket
+                                   (getattr(self, "_cur_owner", None), _staff, t0, t1)))
 
     def _clef_branch_for_chord(
         self,
@@ -13920,6 +13992,9 @@ class ScoreView(tk.Frame):
             # or box-drag hit on it (via canvas.find_overlapping) can be
             # resolved back to the actual MidiNote object it represents.
             self._note_hit_items[_nh_id] = getattr(n, "_orig", n)
+            _o326 = getattr(n, "_orig", n)   # v22ze-326: which track and staff this note is drawn on
+            self._note_info[id(_o326)] = (_o326, getattr(self, "_cur_owner", None),
+                                          "lower" if (bt is not None and top_y == bt) else "upper")
 
             # v22ze-50 fix: _click_articulation() correctly set/toggled
             # n.articulation on the underlying note (and pushed a proper
@@ -15243,6 +15318,7 @@ class ScoreView(tk.Frame):
         qtr._prehand_split = getattr(tr, "_prehand_split", False)
         qtr.clef_mode = getattr(tr, "clef_mode", "auto")   # v22ze-324
         qtr.clef_marks = getattr(tr, "clef_marks", None)   # v22ze-325
+        qtr.ottava_marks = getattr(tr, "ottava_marks", None)   # v22ze-326
 
         for n in tr.notes:
             cpy = type("QNote", (), {})()
@@ -15494,6 +15570,8 @@ class ScoreView(tk.Frame):
         _adding = self._edit_on and self._active_tool == "note_rest" and self._add_var.get()
         if not _adding and self._click_clef(cx, cy):   # v22ze-325a: a click on a clef mark picks it, on any tab
             return
+        if not _adding and self._click_octave(cx, cy):   # v22ze-326: a click on an 8va bracket picks the notes under it
+            return
         if self._edit_on and self._active_tool == "note_rest" and self._add_var.get():
             self._click_note_rest(cx, cy)
         else:
@@ -15554,6 +15632,8 @@ class ScoreView(tk.Frame):
                 if not isinstance(note, tuple) and note not in _heard:
                     _heard.append(note)
 
+        if dragged and not _heard and self._box_pick_marks(x1, y1, x2, y2):   # v22ze-326
+            return
         self._refresh_selection_label()
         self._draw()
         self.app._hear_notes(_heard)   # v22ze-252
@@ -15791,6 +15871,91 @@ class ScoreView(tk.Frame):
         self.app._push_undo(RationalizationAction(
             description=desc, before_tracks=snap[0], after_tracks=_copy.deepcopy(song.tracks),
             before_map=snap[1], after_map=_copy.deepcopy(song.rationalized_measure_map)))
+
+    def _pick_clef(self, key):   # v22ze-326
+        """Pick a clef mark (from a click or a box)."""
+        self._clef_sel = key
+        if not self._edit_on:
+            self._set_edit(True)
+        try:
+            self._nb.select(self._clef_tab)
+        except Exception:
+            pass
+        self._clef_sel_var.set("%s staff, bar %d" % (key[1].capitalize(), key[2] + 1))
+        self._apply_msg.set("")
+        self._draw()
+        return True
+
+    def _pick_bracket(self, hit):   # v22ze-326
+        """Select every note under an 8va bracket: then the Octave tab can change or remove it."""
+        owner, staff, t0, t1 = hit
+        notes = [i[0] for i in self._note_info.values() if i[1] == owner and i[2] == staff and t0 <= i[0].tick < t1]
+        self._selection.clear()
+        self._selection.update(notes)
+        if not self._edit_on:
+            self._set_edit(True)
+        try:
+            self._nb.select(self._oct_tab)
+        except Exception:
+            pass
+        self._refresh_selection_label()
+        self._apply_msg.set("%d note(s) under the bracket selected: choose an octave mark, then Apply." % len(notes))
+        self._draw()
+        return True
+
+    def _click_octave(self, cx, cy):   # v22ze-326
+        for (x0, y0, x1, y1), hit in reversed(getattr(self, "_ott_hits", [])):
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                return self._pick_bracket(hit)
+        return False
+
+    def _box_pick_marks(self, bx1, by1, bx2, by2):   # v22ze-326
+        """A box dragged around a clef mark or an 8va bracket (and no notes) picks it."""
+        for (x0, y0, x1, y1), key in getattr(self, "_clef_hits", []):
+            if x0 <= bx2 and x1 >= bx1 and y0 <= by2 and y1 >= by1:
+                return self._pick_clef(key)
+        for (x0, y0, x1, y1), hit in getattr(self, "_ott_hits", []):
+            if x0 <= bx2 and x1 >= bx1 and y0 <= by2 and y1 >= by1:
+                return self._pick_bracket(hit)
+        return False
+
+    def _apply_octave(self):   # v22ze-326
+        """8va / 8vb / 15ma / 15mb / None for the selected notes: every note of that staff from the first to the last
+        selected note is shown (and printed) an octave or two away; the sound never changes.  None = no mark there."""
+        sel = self._live_selection()
+        if not sel:
+            self._apply_msg.set("Select notes first (or click a bracket).")
+            return False
+        shift = _OCT_SHIFT[self._oct_var.get()]
+        groups = {}
+        for n in sel:
+            info = self._note_info.get(id(n))
+            if info and info[1] is not None:
+                groups.setdefault((info[1], info[2]), []).append(n)
+        if not groups:
+            self._apply_msg.set("Those notes are not drawn on the screen.")
+            return False
+        song = self.app.song
+        done = 0
+        for (owner, staff), ns in groups.items():
+            idx = next((i for i, t in enumerate(song.tracks) if id(getattr(t, "clef_marks", None)) == owner), None)
+            if idx is None:
+                continue
+            om = song.tracks[idx].ottava_marks
+            before = {k: [list(x) for x in v] for k, v in om.items()}
+            after = {k: [list(x) for x in v] for k, v in om.items()}
+            after[staff] = _merge_ottava(om[staff], min(n.tick for n in ns), max(n.tick for n in ns) + 1, shift)
+            if after == before:
+                continue
+            _set_octave_marks(song, idx, after)
+            self.app._push_undo(OttavaMarksAction(description="Octave mark", track_index=idx, before=before, after=after))
+            done += 1
+        if not done:
+            self._apply_msg.set("Nothing to change.")
+            return False
+        self._apply_msg.set("Octave mark removed." if shift == 0 else "%s set." % self._oct_var.get())
+        self.app._refresh_views()
+        return True
 
     def _reg_clef_hit(self, tr, staff, measure, x, top):   # v22ze-325
         """Remember where a clef mark sits so a click can pick it; outline it when it is the picked one."""
@@ -17555,6 +17720,11 @@ _ONE_TRACK_MSG = ('This file is one track, drawn visually on two staves separate
 _KEYBOARD_PROGRAMS = frozenset(range(0, 8)) | frozenset(range(16, 24))   # same set the Score uses for a grand staff
 
 
+def _octave_of(tr, staff):   # v22ze-326
+    """The octave marks the person set on one staff of a track ([[from, to, shift]]), or None."""
+    return (getattr(tr, "ottava_marks", None) or {}).get(staff) or None
+
+
 def _marks_of(tr, staff):   # v22ze-325
     """The clefs the person set on one staff of a track ({bar: clef}), or None."""
     return (getattr(tr, "clef_marks", None) or {}).get(staff) or None
@@ -18346,6 +18516,40 @@ class EventEditAction:
 
 
 @dataclass
+class OttavaMarksAction:
+    """v22ze-326: the octave marks the person set inside one track, before and after."""
+    description: str
+    track_index: int
+    before: dict
+    after: dict
+
+
+_OCT_SHIFT = {"8va": 12, "8vb": -12, "15ma": 24, "15mb": -24, "none": 0}   # v22ze-326
+
+
+def _set_octave_marks(song, index, data):   # v22ze-326
+    """Put `data` into the track's octave marks IN PLACE (the Score keeps pointing at the same lists)."""
+    marks = song.tracks[index].ottava_marks
+    for k in ("upper", "lower"):
+        marks[k][:] = [list(x) for x in data.get(k, [])]
+
+
+def _merge_ottava(old, a, b, shift):   # v22ze-326
+    """Octave marks of one staff after a new one covers ticks a..b: older marks are cut back, not left underneath."""
+    out = []
+    for x0, x1, s in old:
+        if x1 <= a or x0 >= b:
+            out.append([x0, x1, s])
+            continue
+        if x0 < a:
+            out.append([x0, a, s])
+        if x1 > b:
+            out.append([b, x1, s])
+    out.append([a, b, shift])
+    return sorted(out)
+
+
+@dataclass
 class ClefMarksAction:
     """v22ze-325: the clefs the person set inside one track, before and after (found again by track number)."""
     description: str
@@ -19115,6 +19319,9 @@ class MidisoftStudio:
         elif isinstance(action, ClefMarksAction):   # v22ze-325
             _set_clef_marks(self.song, action.track_index, action.before)
             self._redo_stack.append(action)
+        elif isinstance(action, OttavaMarksAction):   # v22ze-326
+            _set_octave_marks(self.song, action.track_index, action.before)
+            self._redo_stack.append(action)
         elif isinstance(action, NoteEditAction):
             # v22ze-34: lightweight per-note undo (add/delete/modify a
             # single note) -- see NoteEditAction docstring. Undo always
@@ -19197,6 +19404,9 @@ class MidisoftStudio:
             self._undo_stack.append(action)
         elif isinstance(action, ClefMarksAction):   # v22ze-325
             _set_clef_marks(self.song, action.track_index, action.after)
+            self._undo_stack.append(action)
+        elif isinstance(action, OttavaMarksAction):   # v22ze-326
+            _set_octave_marks(self.song, action.track_index, action.after)
             self._undo_stack.append(action)
         elif isinstance(action, NoteEditAction):
             tr = self.song.tracks[action.track_index]
@@ -24599,8 +24809,9 @@ class MidisoftStudio:
         except Exception:
             messagebox.showinfo("Tester Log", "The log folder is:" + chr(10) + d, parent=self.root)
 
-    def _problem_report(self):   # v22ze-210
-        """Help > Send a Problem Report: makes one zip the tester emails.  Nothing is sent by the program."""
+    def _problem_report(self):   # v22ze-210, v22ze-327
+        """Help > Send a Problem Report: makes one zip the tester emails.  Nothing is sent by the program.
+        The window lists exactly what goes into the zip; each file can be opened and read first."""
         old = getattr(self, "_report_dlg", None)
         if old is not None and old.winfo_exists():
             old.lift(); return
@@ -24609,64 +24820,128 @@ class MidisoftStudio:
         dlg.title("Send a Problem Report")
         dlg.configure(bg=BG)
         self._report_dlg = dlg
-        tk.Label(dlg, text="This makes ONE zip file on your computer. Nothing is sent by the program: "
-                           "you email the zip yourself, to the person who gave you MIDI Studio. "
-                           "It holds your note, the recent tester logs (what the program did, no music "
-                           "unless you tick the box) and basic computer details.",
-                 bg=BG, fg="#8b949e", justify="left", anchor="w").pack(fill="x", padx=12, pady=(10, 6))
-        tk.Label(dlg, text="What went wrong, and what did you expect?", bg=BG, fg=FG,
-                 anchor="w").pack(fill="x", padx=12)
-        txt = tk.Text(dlg, height=7, width=60, bg="#161b22", fg=FG, insertbackground=FG, relief=tk.FLAT, wrap="word")
-        txt.pack(fill="both", expand=True, padx=12, pady=(2, 6))
-        inc = tk.IntVar(value=0)
-        tk.Checkbutton(dlg, text="Also include the piece that is open (optional)", variable=inc, bg=BG, fg=FG,
-                       selectcolor="#161b22", activebackground=BG, activeforeground=FG, anchor="w"
-                       ).pack(fill="x", padx=12)
-        msg = tk.StringVar(value="")
-        tk.Label(dlg, textvariable=msg, bg=BG, fg="#3fb950", justify="left", anchor="w").pack(fill="x", padx=12, pady=(4, 0))
-
-        def _make():
-            import zipfile, glob, platform, tempfile
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            home = os.path.expanduser("~")
-            outdir = os.path.join(home, "Desktop") if os.path.isdir(os.path.join(home, "Desktop")) else home
-            path = os.path.join(outdir, "midistudio-report-" + stamp + ".zip")
-            try:
-                with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-                    z.writestr("description.txt", txt.get("1.0", "end").strip() + chr(10))
-                    info = [
-                        "MIDI Studio " + str(APP_RELEASE) + " (build " + str(APP_VERSION) + ")",
-                        "System: " + platform.platform(),
-                        "Python: " + platform.python_version(),
-                        "Tk: " + str(self.root.tk.call("info", "patchlevel")),
-                        "Screen: " + str(self.root.winfo_screenwidth()) + "x" + str(self.root.winfo_screenheight()),
-                        "Piece now: " + str(_tlog_state(self)),
-                    ]
-                    z.writestr("system.txt", chr(10).join(info) + chr(10))
-                    for f in sorted(glob.glob(os.path.join(_tlog_dir(), "session-*.jsonl"))):
-                        z.write(f, "logs/" + os.path.basename(f))
-                    if inc.get():
-                        try:
-                            tmp = os.path.join(tempfile.mkdtemp(prefix="midistudio_rep_"), "piece.mid")
-                            self.song.to_mid(tmp)
-                            z.write(tmp, "piece-as-it-is-now.mid")
-                        except Exception:
-                            pass
-                        src = getattr(self.song, "filename", None)
-                        if src and os.path.isfile(src):
-                            z.write(src, "piece-original-" + os.path.basename(src))
-                _tlog("report_created", zip=os.path.basename(path), with_piece=bool(inc.get()))
-                msg.set("Saved: " + path + chr(10) + "Email this file to the person who gave you MIDI Studio.")
-            except Exception as exc:
-                msg.set("Could not make the report: " + str(exc))
-        row = tk.Frame(dlg, bg=BG)
-        row.pack(pady=(6, 10))
-        tk.Button(row, text="Create the report", command=_make, bg="#238636", fg="white",
+        row = tk.Frame(dlg, bg=BG)          # packed first, at the bottom, so a small screen can never hide the buttons
+        row.pack(side="bottom", pady=(6, 10))
+        tk.Button(row, text="Create the report", command=lambda: state["make"](), bg="#238636", fg="white",
                   relief=tk.FLAT, padx=12, pady=4).pack(side="left", padx=4)
         tk.Button(row, text="Show the log folder", command=self._show_log_folder, bg="#21262d", fg=FG,
                   relief=tk.FLAT, padx=12, pady=4).pack(side="left", padx=4)
         tk.Button(row, text="Close", command=dlg.destroy, bg="#21262d", fg=FG,
                   relief=tk.FLAT, padx=12, pady=4).pack(side="left", padx=4)
+        tk.Label(dlg, text="This makes ONE zip file on your computer. Nothing is sent by the program: "
+                           "you email the zip yourself, to the person who gave you MIDI Studio. "
+                           "The list below is exactly what goes into it. Select a line and press View to read it.",
+                 bg=BG, fg="#8b949e", justify="left", anchor="w", wraplength=520).pack(fill="x", padx=12, pady=(10, 6))
+        tk.Label(dlg, text="What went wrong, and what did you expect?", bg=BG, fg=FG,
+                 anchor="w").pack(fill="x", padx=12)
+        txt = tk.Text(dlg, height=5, width=60, bg="#161b22", fg=FG, insertbackground=FG, relief=tk.FLAT, wrap="word")
+        txt.pack(fill="both", expand=True, padx=12, pady=(2, 6))
+        inc = tk.IntVar(value=0)
+        state = {"plan": [], "notes": [], "note": txt, "include": inc}
+        self._report_state = state
+        lst = tk.Listbox(dlg, height=6, width=70, bg="#161b22", fg=FG, relief=tk.FLAT, exportselection=False)
+        info = tk.StringVar(value="")
+
+        def _piece_now():
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix="midistudio_rep_") as d:   # always removed, even after an error
+                p = os.path.join(d, "piece.mid")
+                sg = self.song
+                keep = (getattr(sg, "filename", None), getattr(sg, "modified", None))
+                try:
+                    sg.to_mid(p)                      # to_mid renames the piece and marks it saved: undo that
+                finally:
+                    sg.filename = keep[0]
+                    if keep[1] is not None:
+                        sg.modified = keep[1]
+                with open(p, "rb") as fh:
+                    return fh.read()
+
+        def _plan():
+            import glob, platform
+            now, probs = None, []
+            if inc.get():
+                try:
+                    now = _piece_now()
+                except Exception:
+                    probs.append("The piece as it is now could not be written, so it is left out.")
+            sysinfo = [
+                "MIDI Studio " + str(APP_RELEASE) + " (build " + str(APP_VERSION) + ")",
+                "System: " + platform.platform(),
+                "Python: " + platform.python_version(),
+                "Tk: " + str(self.root.tk.call("info", "patchlevel")),
+                "Screen: " + str(self.root.winfo_screenwidth()) + "x" + str(self.root.winfo_screenheight()),
+                "Piece now: " + str(_tlog_state(self)),
+            ]
+            plan, notes = build_report_plan(
+                txt.get("1.0", "end"), sysinfo, sorted(glob.glob(os.path.join(_tlog_dir(), "session-*.jsonl"))),
+                piece_now=now, piece_path=getattr(self.song, "filename", None), include_piece=bool(inc.get()))
+            return plan, probs + notes
+
+        def _refresh(*_a):
+            try:
+                plan, notes = _plan()
+            except Exception as exc:
+                plan, notes = [], ["Could not list the files: " + str(exc)]
+            state["plan"], state["notes"] = plan, notes
+            lst.delete(0, "end")
+            for name, data, what in plan:
+                lst.insert("end", "%s   (%s)" % (name, ("%.1f KB" % (len(data) / 1024.0)) if len(data) >= 1024 else "%d bytes" % len(data)))
+            info.set(chr(10).join(notes))
+            if lst.size():
+                lst.selection_set(0)
+
+        def _view():
+            sel = lst.curselection()
+            if not sel or sel[0] >= len(state["plan"]):
+                return
+            name, data, what = state["plan"][sel[0]]
+            if name == "description.txt":
+                name, data, what = _plan()[0][0]
+            w = tk.Toplevel(dlg)
+            w.title(name)
+            w.configure(bg=BG)
+            tk.Label(w, text=what, bg=BG, fg="#8b949e", justify="left", anchor="w", wraplength=560).pack(fill="x", padx=10, pady=(8, 4))
+            if name.endswith(".mid"):
+                body = "(A MIDI file is not text. It holds %d bytes of your music; it cannot be shown here.)" % len(data)
+            else:
+                body = data.decode("utf-8", "replace")
+                if len(body) > 200000:
+                    body = body[:200000] + chr(10) + "... (the rest is in the file)"
+            t = tk.Text(w, width=90, height=24, bg="#161b22", fg=FG, relief=tk.FLAT, wrap="none")
+            t.insert("1.0", body)
+            t.configure(state="disabled")
+            t.pack(fill="both", expand=True, padx=10, pady=4)
+            tk.Button(w, text="Close", command=w.destroy, bg="#21262d", fg=FG, relief=tk.FLAT, padx=12, pady=4).pack(pady=(0, 8))
+
+        tk.Checkbutton(dlg, text="Also include the piece that is open (optional)", variable=inc, bg=BG, fg=FG,
+                       selectcolor="#161b22", activebackground=BG, activeforeground=FG, anchor="w",
+                       command=_refresh).pack(fill="x", padx=12)
+        lst.pack(fill="x", padx=12, pady=(4, 2))
+        tk.Button(dlg, text="View the selected file", command=_view, bg="#21262d", fg=FG,
+                  relief=tk.FLAT, padx=10, pady=2).pack(anchor="w", padx=12)
+        tk.Label(dlg, textvariable=info, bg=BG, fg="#d29922", justify="left", anchor="w", wraplength=520).pack(fill="x", padx=12)
+        msg = tk.StringVar(value="")
+        state["msg"], state["list"], state["refresh"] = msg, lst, _refresh
+        tk.Label(dlg, textvariable=msg, bg=BG, fg="#3fb950", justify="left", anchor="w", wraplength=520).pack(fill="x", padx=12, pady=(4, 0))
+
+        def _make():
+            err = check_report_note(txt.get("1.0", "end").strip())
+            if err:
+                msg.set(err); return
+            home = os.path.expanduser("~")
+            outdir = os.path.join(home, "Desktop") if os.path.isdir(os.path.join(home, "Desktop")) else home
+            try:
+                _refresh()
+                path = next_report_path(outdir, time.strftime("%Y%m%d-%H%M%S"))
+                write_report_zip(path, state["plan"])
+                _tlog("report_created", zip=os.path.basename(path), with_piece=bool(inc.get()))
+                msg.set("Saved: " + path + chr(10) + "It holds exactly the " + str(len(state["plan"])) +
+                        " files listed above. Email it to the person who gave you MIDI Studio.")
+            except Exception as exc:
+                msg.set("Could not make the report: " + str(exc))
+        state["make"] = _make
+        _refresh()
 
     def _where_dialog(self):   # v22ze-209, v22ze-215: Enter / double-click opens the User Guide there
         """Help > Where do I find...?  Type a word, see which menu has it; Enter or a
