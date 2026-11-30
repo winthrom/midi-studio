@@ -279,6 +279,21 @@ public source in a code comment; the data never enters the repository, tests, pr
 Saito and Yoshii, "Statistical Learning and Estimation of Piano Fingering", Information Sciences 517 (2020), wherever
 a PIG result is quoted. Odd-numbered pieces are for development, even-numbered are the untouched test half.
 
+### Lyrics (agreed 2026-11-29; all four stages go into 0.4.2)
+
+Stage 1 DONE (v22ze-328): read, show and keep. `theory.find_lyrics` reads lyric events (FF 05) or karaoke `.kar` text
+events (a text event starting "@K"), from the track with the most; `\r`, `\n`, a leading `/` or `\` start a line,
+`_` is a space inside one syllable, a lone "`" is a hold marker (not shown); the encoding is UTF-8, then Windows-1252,
+then Shift-JIS when it reads as Japanese, then Windows-1252 (a later menu may let the person choose). Limits: 20,000 events, 200 characters each (just-under and
+just-over tests in tests/test_lyrics_read.py); the events themselves are never trimmed. Lyrics live in `Song.lyrics`
+(a read-only view); the file's own events stay in the tracks' event lists and are saved back as they were. Events
+on a tempo track (track 0 without notes) or in a type 0 file are kept in `Song._orphan_events` and written to the
+tempo track on save. Test files for this stage are the program's own small files; third-party karaoke files were
+used by the maintainer privately and are not in the repository.
+Stage 2 (karaoke window with syllable highlight, large text), stage 3 (lyrics in print, LilyPond and MusicXML: word
+to note matching, hyphens, melismas) and stage 4 (typing and editing lyrics, Undo, follow-the-notes) are still to do.
+Lyrics move with the notes only in stage 4: until then a tool that changes note times does not move the words.
+
 ### 0.4.2 (planned): security and the fixes it needs
 
 0.4.1 is tagged. 0.4.2 is the security work and any fixes it requires (decided 2026-11-19), plus steps 1 to 3 of the piano

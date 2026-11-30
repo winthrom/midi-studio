@@ -257,6 +257,7 @@ from theory import (
     _SHARP_ORDER_LETTERS,
     GM_INSTRUMENTS,
     NOTE_NAMES,
+    find_lyrics,
     key_sig_accidentals,
     key_sig_to_ly,
 )
@@ -3181,6 +3182,41 @@ def remove_short_rests(song, thresh, m_from=None, m_to=None, dry=False):   # v22
     return {"closed": closed, "lengthened": lengthened, "skipped": skipped, "crossed": crossed, "marked": marked}
 
 
+def _attach_lyrics(song, mid):   # v22ze-328
+    """Read the words of the piece from the MIDI file `mid` into song.lyrics.  When the file kept them where Song.from_mid
+    does not keep events (its tempo track, or a type 0 file), they are remembered in song._orphan_events so a save writes
+    them back."""
+    try:
+        streams = []
+        for ti, mt in enumerate(mid.tracks):
+            a, evs = 0, []
+            for m in mt:
+                a += m.time
+                if m.type in ("lyrics", "text"):
+                    evs.append((a, m.type, str(m.text)))
+            if evs:
+                streams.append((ti, evs))
+        ly = find_lyrics(streams)
+        if ly is None:
+            return
+        ti = ly.track
+        t0_has_notes = bool(mid.tracks) and any(m.type == "note_on" and m.velocity > 0 for m in mid.tracks[0])
+        single = mid.type == 0 and len(mid.tracks) == 1
+        if single or (ti == 0 and not t0_has_notes):
+            ly.track_name = "in the file's first track" if not single else "in the file"
+            a, keep = 0, []
+            for m in mid.tracks[ti]:
+                a += m.time
+                if m.type == ly.kind and not (m.type == "text" and str(m.text).startswith(("Composer:", "Saved by MIDI Studio"))):
+                    keep.append((a, m.copy(time=0)))
+            song._orphan_events = keep
+        else:
+            ly.track_name = (mid.tracks[ti].name or "").strip() or ("track %d" % (ti + 1))
+        song.lyrics = ly
+    except Exception:
+        song.lyrics = None
+
+
 class Song:
     def __init__(self):
         self.ticks_per_beat = 480
@@ -3203,6 +3239,8 @@ class Song:
         # and the song tempo at load time (see effective_tempo_map()).
         self.tempo_map: list = []
         self._tempo_map_for = None
+        self.lyrics = None            # v22ze-328: the words (theory.Lyrics), read only
+        self._orphan_events = []      # v22ze-328: lyric events the file kept where tracks are not kept; saved back as they were
 
     @property
     def bpm(self):
@@ -3778,6 +3816,7 @@ class Song:
                 _dd[_t] = _tp
             song.tempo_map = sorted(_dd.items())
         song._tempo_map_for = song.tempo
+        _attach_lyrics(song, mid)   # v22ze-328
         return song
 
     # ── MIDI export ──────────────────────────────────────────────────────────
@@ -3868,6 +3907,19 @@ class Song:
                 _abs.append((_a, _m))
             for _t, _tp in _later:
                 _abs.append((_t, mido.MetaMessage("set_tempo", tempo=_tp, time=0)))
+            _abs.sort(key=lambda x: x[0])
+            tt = mido.MidiTrack()
+            _p = 0
+            for _t, _m in _abs:
+                tt.append(_m.copy(time=_t - _p))
+                _p = _t
+        _orph = getattr(self, "_orphan_events", None)   # v22ze-328: lyric events kept as they were
+        if _orph:
+            _abs, _a = [], 0
+            for _m in tt:
+                _a += _m.time
+                _abs.append((_a, _m))
+            _abs.extend((_t, _m) for _t, _m in _orph)
             _abs.sort(key=lambda x: x[0])
             tt = mido.MidiTrack()
             _p = 0
@@ -4990,6 +5042,8 @@ class Song:
         else:
             new_song.sig_changes = list(self.sig_changes)
         new_song.key_sig = getattr(self, "key_sig", "C")
+        new_song.lyrics = getattr(self, "lyrics", None)   # v22ze-328
+        new_song._orphan_events = list(getattr(self, "_orphan_events", None) or [])
         if new_song.tempo == self.tempo:  # v22ze-137: keep tempo changes
             new_song.tempo_map = list(getattr(self, "tempo_map", None) or [])
             new_song._tempo_map_for = getattr(self, "_tempo_map_for", None)
@@ -6307,6 +6361,8 @@ class Song:
         out.title = getattr(self, "title", "")
         out.composer = getattr(self, "composer", "")   # v22ze-209
         out.key_sig = getattr(self, "key_sig", "C")   # v22ze-254: keep the key the user set
+        out.lyrics = getattr(self, "lyrics", None)   # v22ze-328
+        out._orphan_events = list(getattr(self, "_orphan_events", None) or [])
         out.modified = True  # baked copy always needs a Save
 
         for tr in self.tracks:
@@ -10998,8 +11054,37 @@ class ScoreView(tk.Frame):
             return self.TPAD1 + self.SH + self.BPAD1  # single staff
         return self.TPAD + self.SH + self.BGAP + self.SH + self.BPAD
 
+    def _lyric_font_size(self):   # v22ze-328
+        return max(7, int(10 * self._zoom))
+
+    def _lyric_h(self):   # v22ze-328: height of the line of words above the staves (0 when the piece has no lyrics)
+        ly = getattr(getattr(self.app, "song", None), "lyrics", None)
+        if not ly or not ly.syllables:
+            return 0
+        return 2 * self._lyric_font_size() + 12
+
+    def _draw_lyric_row(self, c, song):   # v22ze-328
+        """The words, each syllable at its time, on one band above the staves.  A hyphen joins the syllables of a word.  A
+        syllable that would run into the one before it goes on a second line of the band."""
+        ly = getattr(song, "lyrics", None)
+        h = self._lyric_h()
+        if not ly or not ly.syllables or h <= 0:
+            return
+        fs = self._lyric_font_size()
+        font = ("TkDefaultFont", fs)
+        c.create_text(4, 4 + fs, text="Lyrics", anchor="w", fill="#7a869a", font=("TkDefaultFont", max(7, fs - 2), "bold"), tags="lyrics")
+        end = [-1e9, -1e9]
+        syl = ly.syllables
+        for i, (tick, text, joined, _nl) in enumerate(syl):
+            if joined and i + 1 < len(syl) and not syl[i + 1][3]:
+                text = text + "-"
+            x = self._tick_to_x(tick)
+            line = 0 if x >= end[0] else (1 if x >= end[1] else 0)
+            c.create_text(x, 4 + fs + line * (fs + 3), text=text, anchor="w", fill="#1f3d7a", font=font, tags="lyrics")
+            end[line] = x + len(text) * fs * 0.62 + 3
+
     def _track_yo(self, ti, tracks=None):
-        _top = 4 + getattr(self, "STRIP_RESERVE", 40)  # v22v: strip headroom
+        _top = 4 + self._lyric_h() + getattr(self, "STRIP_RESERVE", 40)  # v22v: strip headroom; v22ze-328: the words
         if tracks is None:
             return _top + ti * (self.TPAD + self.SH + self.BGAP + self.SH + self.BPAD)
         y = _top
@@ -11989,6 +12074,7 @@ class ScoreView(tk.Frame):
         if getattr(self, "_last_sr", None) != _new_sr:
             c.configure(scrollregion=_new_sr)
             self._last_sr = _new_sr
+        self._draw_lyric_row(c, song)   # v22ze-328
         # Draw per-measure status strip above the first stave
         self._draw_measure_strip(c, mmap, song, tracks)
 
@@ -21335,6 +21421,11 @@ class MidisoftStudio:
         self.track_list.delete(0,tk.END)
         visible = self.visible_tracks()
         self._track_list_map = [orig_idx for orig_idx, tr, name in visible]
+        _ly328 = getattr(self.song, "lyrics", None)   # v22ze-328: the Lyrics row is not a track (its map entry is None)
+        self._lyrics_rows = 1 if (_ly328 and _ly328.syllables) else 0
+        if self._lyrics_rows:
+            self._track_list_map.insert(0, None)
+            self.track_list.insert(tk.END, "[  ] " + "Lyrics".ljust(14) + " " + str(len(_ly328.syllables)) + " syllables")
         for orig_idx, tr, display_name in visible:
             flags=("M" if tr.mute else " ")+("S" if tr.solo else " ")+("R" if orig_idx==self._rec_armed else " ")
             self.track_list.insert(tk.END,f"[{flags}] {display_name:<14} Ch{tr.channel+1:>2}  {GM_INSTRUMENTS[tr.program][:12]}")
@@ -21448,7 +21539,7 @@ class MidisoftStudio:
         if not self.song.tracks: return
         H=self.overview.winfo_height(); n=len(self.song.tracks)
         idx=min(int(event.y/H*n),n-1)
-        self.track_list.selection_clear(0,tk.END); self.track_list.selection_set(idx)
+        self.track_list.selection_clear(0,tk.END); self.track_list.selection_set(idx + getattr(self, "_lyrics_rows", 0))   # v22ze-328
         self._open_horizontal_roll()
 
     def _track_ctx(self,event):
@@ -21685,6 +21776,12 @@ class MidisoftStudio:
                 self._mark_hint = ("  |  Marks suggested: Playing > Suggest Marks" if (_s265 or _a265) else "")
             except Exception:
                 self._mark_hint = ""
+            try:   # v22ze-328: the words, if the file has any
+                _ly328 = getattr(self.song, "lyrics", None)
+                if _ly328:
+                    self._mark_hint += "  |  Lyrics: " + _ly328.summary()
+            except Exception:
+                pass
             try:   # v22ze-262: the file as loaded, for Compare with Original
                 import copy as _cpy262
                 self._pristine_song = _cpy262.deepcopy(self.song)
@@ -22237,7 +22334,7 @@ class MidisoftStudio:
 
     def _add_track(self):
         self.song.add_track(); self._refresh_track_list()
-        self.track_list.selection_set(len(self.song.tracks)-1)
+        self.track_list.selection_set(len(self.song.tracks)-1 + getattr(self, "_lyrics_rows", 0))   # v22ze-328
         self._update_title(); self._update_status()
 
     def _del_track(self):

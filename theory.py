@@ -214,3 +214,126 @@ def key_sig_accidentals(key_str):
     tonic, mode = key_sig_to_ly(key_str)
     count = _KEY_ACCIDENTAL_COUNT.get((tonic, mode), 0)
     return (count, 0) if count > 0 else (0, -count)
+
+
+# ---- v22ze-328: lyrics (read from a MIDI file's lyric events or karaoke .kar words) ------------------------------------
+MAX_LYRIC_EVENTS = 20000      # lyric events read from one file; the file itself keeps every one when it is saved
+MAX_LYRIC_TEXT = 200          # characters read from one lyric event
+
+
+class Lyrics:
+    """The words of a piece, read only.  syllables = [(tick, text, joined, newline)]: `joined` means the next syllable
+    continues the same word (no space after this one); `newline` means a new line of words starts here."""
+
+    def __init__(self):
+        self.syllables = []
+        self.track = None          # which track of the file held them (0 = the first)
+        self.track_name = ""
+        self.kind = "lyrics"       # "lyrics" (FF 05 events) or "text" (karaoke .kar words in text events)
+        self.encoding = "ascii"
+        self.total = 0             # lyric events in the file
+        self.limited = False
+        self.clipped = 0           # events longer than MAX_LYRIC_TEXT
+
+    def summary(self):
+        s = "%d syllables" % len(self.syllables)
+        if self.track_name:
+            s += " (" + self.track_name + ")"
+        if self.limited:
+            s += ". This file has %d lyric events; only the first %d are shown. The file itself keeps all of them" % (
+                self.total, MAX_LYRIC_EVENTS)
+        return s
+
+
+def decode_lyric_texts(texts):
+    """mido reads text events as Latin-1, which keeps the original bytes.  Work out which encoding the file really used
+    (UTF-8, then Shift-JIS when it reads as Japanese, then Windows-1252; otherwise Latin-1 as read) and decode every event.  Returns (texts, name)."""
+    import codecs
+    raws = []
+    for t in texts:
+        try:
+            raws.append(t.encode("latin-1"))
+        except UnicodeEncodeError:
+            return list(texts), "as read"
+    allb = b"".join(raws)
+    if all(b < 128 for b in allb):
+        return list(texts), "ascii"
+    def _plausible(enc, txt):        # Shift-JIS bytes also decode as Windows-1252 (as "\u201a\u00a0"), so Shift-JIS must look like Japanese
+        if enc != "shift_jis":
+            return True
+        hi = [ch for ch in txt if ord(ch) > 127]
+        jp = [ch for ch in hi if 0x3000 <= ord(ch) <= 0x30FF or 0x4E00 <= ord(ch) <= 0x9FFF or 0xFF00 <= ord(ch) <= 0xFFEF]
+        return bool(hi) and len(jp) * 2 >= len(hi)
+    for enc in ("utf-8", "shift_jis", "cp1252"):
+        try:
+            if not _plausible(enc, allb.decode(enc)):
+                continue
+        except UnicodeDecodeError:
+            continue
+        dec = codecs.getincrementaldecoder(enc)(errors="replace")   # a character may be split between two events
+        out = [dec.decode(r, final=False) for r in raws]
+        if out:
+            out[-1] += dec.decode(b"", final=True)
+        return out, enc
+    return list(texts), "latin-1"
+
+
+def find_lyrics(streams):
+    """streams: [(track index, [(tick, "lyrics" or "text", text), ...])].  Lyric events (type "lyrics") win; a karaoke file
+    (a text event starting "@K") holds its words in text events.  The track with the most such events is used.  Returns
+    Lyrics or None."""
+    best = None
+    for ti, evs in streams:
+        n = sum(1 for e in evs if e[1] == "lyrics")
+        if n and (best is None or n > best[0]):
+            best = (n, ti, "lyrics")
+    def _word_text(t):
+        return not (t.startswith("@") or t.startswith("Composer:") or t.startswith("Saved by MIDI Studio"))
+    if best is None and any(k == "text" and t.startswith("@K") for _ti, evs in streams for _t, k, t in evs):
+        for ti, evs in streams:
+            n = sum(1 for _t, k, t in evs if k == "text" and _word_text(t))
+            if n and (best is None or n > best[0]):
+                best = (n, ti, "text")
+    if best is None:
+        return None
+    _n, ti, kind = best
+    evs = []
+    for tk, tx_kind, tx in dict(streams)[ti]:
+        if tx_kind == kind and (kind == "lyrics" or _word_text(tx)):
+            evs.append((tk, tx))
+    evs.sort(key=lambda e: e[0])
+    ly = Lyrics()
+    ly.track, ly.kind, ly.total = ti, kind, len(evs)
+    if len(evs) > MAX_LYRIC_EVENTS:
+        ly.limited = True
+        evs = evs[:MAX_LYRIC_EVENTS]
+    texts, ly.encoding = decode_lyric_texts([e[1] for e in evs])
+    syl, pending = [], True
+    def _word_end():
+        if syl:
+            t, x, _j, nl = syl[-1]
+            syl[-1] = (t, x, False, nl)
+    for (tick, _raw), text in zip(evs, texts):
+        if len(text) > MAX_LYRIC_TEXT:
+            text = text[:MAX_LYRIC_TEXT]
+            ly.clipped += 1
+        parts = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        for i, part in enumerate(parts):
+            if i > 0:
+                pending = True
+            if part[:1] in ("/", "\\"):          # karaoke: "/" starts a paragraph, "\" a line
+                pending = True
+                part = part[1:]
+            if part == "":
+                continue
+            core = part.strip(" ")
+            if part.startswith(" "):
+                _word_end()
+            if core in ("", "`"):                # only a space, or the hold marker: no word, but the last word ends
+                _word_end()
+                continue
+            joined = not (part.endswith(" ") or part.endswith("_"))
+            syl.append((tick, core.replace("_", " "), joined, pending))
+            pending = False
+    ly.syllables = syl
+    return ly if syl else None
