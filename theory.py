@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Musical theory data and constants."""
 
+import bisect
+
 GM_INSTRUMENTS = [
     "Acoustic Grand Piano",
     "Bright Acoustic Piano",
@@ -337,3 +339,69 @@ def find_lyrics(streams):
             pending = False
     ly.syllables = syl
     return ly if syl else None
+
+
+# ---- v22ze-329: karaoke lines -----------------------------------------------------------------------------------------
+KARAOKE_LINE_CHARS = 36
+
+
+def karaoke_lines(lyrics, max_chars=KARAOKE_LINE_CHARS):
+    """The lines to show: [(first syllable, one past the last)].  The file's own line breaks are kept; a line longer than
+    max_chars is cut between words, and a word longer than that (a file without spaces) between syllables."""
+    syl = lyrics.syllables if lyrics else []
+    out = []
+    start, length, i = 0, 0, 0
+    while i < len(syl):
+        j = i + 1                                        # the word starting here is syl[i:j]
+        while j < len(syl) and syl[j - 1][2] and not syl[j][3]:
+            j += 1
+        word = sum(len(s[1]) for s in syl[i:j])
+        if i > start and (syl[i][3] or length + 1 + word > max_chars):
+            out.append((start, i))
+            start, length = i, 0
+        if word > max_chars:
+            for k in range(i, j):
+                n = len(syl[k][1])
+                if k > start and length + n > max_chars:
+                    out.append((start, k))
+                    start, length = k, 0
+                length += n
+        else:
+            length += word + (1 if length else 0)
+        i = j
+    if syl:
+        out.append((start, len(syl)))
+    return out
+
+
+def karaoke_pieces(lyrics, line):
+    """The text of each syllable of a line (from karaoke_lines), with a space after it where a word ends."""
+    first, end = line
+    syl = lyrics.syllables
+    return [syl[k][1] + ("" if syl[k][2] or k == end - 1 else " ") for k in range(first, end)]
+
+
+def karaoke_current(ticks, tick):
+    """The syllable being sung at `tick` (`ticks` = the syllables' start times, in order), or -1 before the first."""
+    return bisect.bisect_right(ticks, tick) - 1
+
+
+# ---- v22ze-329: singing voice, NOT BUILT YET --------------------------------------------------------------------------
+class VoiceStub:
+    """Where a singing voice will plug in, once the lyrics stages are proven.  Nothing is sung and nothing is shown.
+    start() and stop() are called by playback (gui.Transport); stop() may be called from the playback thread, so a real
+    voice must not touch the window from it."""
+    available = False
+
+    def start(self, song, tick):
+        """Playback begins at `tick`; song.lyrics holds the words (or None)."""
+
+    def stop(self):
+        """Playback has ended or was stopped."""
+
+    def export_for_singing(self, song, path):
+        """Write the melody and words for an outside singing program."""
+        raise NotImplementedError("singing is not built yet")
+
+
+VOICE = VoiceStub()

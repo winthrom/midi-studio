@@ -290,7 +290,14 @@ just-over tests in tests/test_lyrics_read.py); the events themselves are never t
 on a tempo track (track 0 without notes) or in a type 0 file are kept in `Song._orphan_events` and written to the
 tempo track on save. Test files for this stage are the program's own small files; third-party karaoke files were
 used by the maintainer privately and are not in the repository.
-Stage 2 (karaoke window with syllable highlight, large text), stage 3 (lyrics in print, LilyPond and MusicXML: word
+Stage 2 DONE (v22ze-329): `LyricsView` (View > Lyrics (karaoke)), text size Small/Large/Huge in the setting
+`lyrics_text_size`; line rules in `theory.karaoke_lines` (36 characters, cut between words). The window polls
+the position every 30 ms and redraws only when the line, syllable, size or window changes.
+Singing voice (decided 2026-11-30): deferred until the lyrics stages are proven. `theory.VOICE` (`VoiceStub`)
+does nothing; `Transport.play` calls `start(song, tick)`, the end of `Transport._run` calls `stop()` (playback
+thread), and `export_for_singing` raises NotImplementedError. No menu item until a voice exists. Idea to test
+first: whether OpenUTAU takes our words and melody; do not build a voice recorder (RecStar and OREMO exist).
+Stage 3 (lyrics in print, LilyPond and MusicXML: word
 to note matching, hyphens, melismas) and stage 4 (typing and editing lyrics, Undo, follow-the-notes) are still to do.
 Lyrics move with the notes only in stage 4: until then a tool that changes note times does not move the words.
 

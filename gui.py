@@ -257,7 +257,11 @@ from theory import (
     _SHARP_ORDER_LETTERS,
     GM_INSTRUMENTS,
     NOTE_NAMES,
+    VOICE,
     find_lyrics,
+    karaoke_current,
+    karaoke_lines,
+    karaoke_pieces,
     key_sig_accidentals,
     key_sig_to_ly,
 )
@@ -8663,6 +8667,10 @@ class Transport:
         self._on_tick_cb = on_tick
         self._stop_evt.clear()
         self._playing = True
+        try:   # v22ze-329: voice stub; a voice must never stop the music
+            VOICE.start(self.song, self.position_ticks)
+        except Exception as e:
+            print("[voice] start failed:", e)
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -8835,6 +8843,10 @@ class Transport:
             self._clock = None  # v22ze-166
             self._playing = False
             self._recording = False
+            try:   # v22ze-329: voice stub (stopped, or the music ended)
+                VOICE.stop()
+            except Exception as e:
+                print("[voice] stop failed:", e)
 
     def _run_body(self):
         song = self.song
@@ -9472,6 +9484,150 @@ class HorizontalRollView(VerticalRollView):
                     if g[2]:
                         c.create_rectangle(x_now - kw * 0.62, g[0], x_now, g[1], fill=lit.get(p, "#222"),
                                            outline="#000", tags="lit")
+
+
+# ---- v22ze-329: Lyrics (karaoke) window ---------------------------------------------------------------------------------
+# View only.  The colours are Okabe-Ito (as in the piano roll); the syllable being sung is also underlined, so colour is
+# not the only sign.
+_KARAOKE_SIZES = {"small": 28, "large": 46, "huge": 72}      # text height in pixels
+
+
+class LyricsView(tk.Toplevel):
+    BG = "#101820"
+    NOW, SUNG, TO_COME, NEXT = "#E69F00", "#56B4E9", "#FFFFFF", "#8a94a0"
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        from tkinter import font as tkfont
+        self._tkfont = tkfont
+        self.app = app
+        self._job = None
+        self._last = None
+        self._src = None
+        self._lines, self._ticks, self._starts = [], [], []
+        try:
+            size = midi_io._load_settings().get("lyrics_text_size", "large")
+            if size not in _KARAOKE_SIZES:
+                size = "large"
+        except Exception:
+            size = "large"
+        self._size = tk.StringVar(self, value=size)
+        nm = app.song.title or os.path.basename(app.song.filename or "") or "untitled"
+        self.title("Lyrics — " + nm)
+        self.geometry("1000x420")
+        tb = tk.Frame(self, bd=1, relief=tk.RAISED)
+        tb.pack(fill=tk.X)
+        tk.Label(tb, text="Text size:").pack(side=tk.LEFT, padx=(6, 2))
+        for key in ("small", "large", "huge"):
+            tk.Radiobutton(tb, text=key.title(), value=key, variable=self._size, takefocus=0,
+                           command=self._size_changed).pack(side=tk.LEFT, padx=2, pady=2)
+        tk.Label(tb, text="   Space plays or stops.  Left and Right move one measure.",
+                 fg="#555", anchor="w").pack(side=tk.LEFT)
+        self.canvas = tk.Canvas(self, bg=self.BG, highlightthickness=0)
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+        for key, fn in getattr(app, "_shortcut_binds", []):
+            if key in ("<space>", "<Home>", "<Left>", "<Right>"):
+                self.bind(key, lambda e, f=fn: f())
+        self.canvas.focus_set()
+        self._follow()
+
+    def destroy(self):
+        try:
+            if self._job is not None:
+                self.after_cancel(self._job)
+        except Exception:
+            pass
+        self._job = None
+        super().destroy()
+
+    def _size_changed(self):
+        try:
+            st = midi_io._load_settings()
+            st["lyrics_text_size"] = self._size.get()
+            midi_io._save_settings(st)
+        except Exception:
+            pass
+        self._draw()
+
+    def _position(self):
+        tr = self.app.transport
+        t = tr.clock_tick()
+        return tr.position_ticks if t is None else t
+
+    def _follow(self):
+        # the window watches the position itself; it redraws only when something to show has changed
+        try:
+            self._show()
+        except Exception as e:
+            print("[Lyrics] could not draw:", e)
+        self._job = self.after(30, self._follow)
+
+    def _draw(self):                      # also called by the program after the music changes
+        self._src = None
+        self._last = None
+        self._show()
+
+    def _show(self):
+        ly = getattr(self.app.song, "lyrics", None)
+        if ly is not self._src:
+            self._src = ly
+            self._last = None
+            self._lines = karaoke_lines(ly)
+            self._ticks = [s[0] for s in ly.syllables] if ly else []
+            self._starts = [a for a, _b in self._lines]
+        cur = karaoke_current(self._ticks, self._position())
+        line = max(0, karaoke_current(self._starts, max(cur, 0))) if self._lines else -1
+        c = self.canvas
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 20 or h < 20:
+            w, h = 1000, 380
+        key = (id(ly), line, cur, w, h, self._size.get())
+        if key == self._last:
+            return
+        self._last = key
+        c.delete("all")
+        if line < 0:
+            c.create_text(w / 2, h / 2, text="This piece has no lyrics.", fill=self.NEXT,
+                          font=("TkDefaultFont", 14), tags="message")
+            return
+        self._draw_line(line, w, h * 0.36, cur, "line")
+        if line + 1 < len(self._lines):
+            self._draw_line(line + 1, w, h * 0.72, None, "nextline")
+
+    def _draw_line(self, n, width, y, cur, tag):
+        first = self._lines[n][0]
+        pieces = karaoke_pieces(self._src, self._lines[n])
+        px = _KARAOKE_SIZES.get(self._size.get(), 46)
+        if cur is None:
+            px = max(12, int(px * 0.7))
+        family = self._tkfont.nametofont("TkDefaultFont").actual("family")
+        font = self._tkfont.Font(root=self, family=family, size=-px, weight="bold")
+        while px > 8:                                    # a line wider than the window is drawn smaller
+            total = font.measure("".join(pieces))
+            if total <= width - 40:
+                break
+            px = max(8, min(px - 1, int(px * (width - 40) / float(total))))
+            font.configure(size=-px)
+        x = (width - font.measure("".join(pieces))) / 2.0
+        c = self.canvas
+        for k, piece in enumerate(pieces, first):
+            shown = piece.rstrip(" ")
+            if cur is None:
+                col, state = self.NEXT, "next"
+            elif k == cur:
+                col, state = self.NOW, "current"
+            elif k < cur:
+                col, state = self.SUNG, "sung"
+            else:
+                col, state = self.TO_COME, "tocome"
+            c.create_text(x, y, text=shown, anchor="w", fill=col, font=font, tags=(tag, state))
+            if state == "current":
+                uy = y + font.metrics("linespace") / 2.0 + 2
+                c.create_line(x, uy, x + font.measure(shown), uy, fill=col, width=max(2, px // 12), tags="underline")
+            x += font.measure(piece)
+        if not hasattr(self, "_fonts"):
+            self._fonts = {}
+        self._fonts[tag] = font                          # Tk drops a font that nothing in Python refers to
 
 
 class MidiListView(tk.Toplevel):
@@ -19127,6 +19283,7 @@ class MidisoftStudio:
         vm.add_command(label="Piano Roll\tCtrl+2",command=self._open_horizontal_roll,accelerator="Ctrl+2")
         vm.add_command(label="Piano Roll (vertical)",command=self._open_vertical_roll)
         vm.add_command(label="MIDI List\tCtrl+3",command=self._open_list_view,accelerator="Ctrl+3")
+        vm.add_command(label="Lyrics (karaoke)",command=self._open_lyrics_view)   # v22ze-329
         vm.add_command(label="Mixer",command=self._open_mixer)
         vm.add_separator()
         self._listen_menu_var = tk.IntVar(value=int(round(getattr(self, "_listen_pct", 100))))
@@ -23979,6 +24136,20 @@ class MidisoftStudio:
         vr = VerticalRollView(self.root, self)
         self._open_windows.append(vr)
 
+    def _open_lyrics_view(self):   # v22ze-329
+        self.root.focus_set()   # dismiss any open menu
+        ly = getattr(self.song, "lyrics", None) if self.song else None
+        if not ly or not ly.syllables:
+            messagebox.showinfo("Lyrics (karaoke)", "This piece has no lyrics. Open a MIDI or .kar file that holds "
+                                "words.", parent=self.root)
+            return
+        for w in self._open_windows:
+            try:
+                if isinstance(w, LyricsView) and w.winfo_exists():
+                    w.lift(); w.focus_force(); return
+            except Exception: pass
+        self._open_windows.append(LyricsView(self.root, self))
+
     def _open_list_view(self):
         self.root.focus_set()   # dismiss any open menu
         idx = self._selected_track_idx()
@@ -25075,6 +25246,7 @@ class MidisoftStudio:
             ("Playing ▸ Fingering Numbers…", "fingers numbers thumb 1 2 3 4 5 fingering", "fingering-numbers"),
             ("Playing ▸ Suggest Marks…", "staccato accent marks detect suggestions articulation", "suggest-marks"),
             ("Playing ▸ Soft Notes…", "quiet notes soft hide faint velocity screen", "soft-notes"),
+            ("View ▸ Lyrics (karaoke)", "lyrics karaoke words sing syllable large text", "the-menus"),
             ("View ▸ Listening speed", "slow down practice speed percent tempo rest time slower faster hear", "bpm-tempo-change-and-listening-speed"),
             ("Edit ▸ Hear selected notes", "click note sound play selected", "the-menus"),
         ]
