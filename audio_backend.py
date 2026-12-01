@@ -60,6 +60,9 @@ class AudioBackend:
     def program(self, ch: int, prog: int, bank: int = 0) -> None:
         raise NotImplementedError
 
+    def pitch_bend(self, ch: int, pitch: int) -> None:   # v22ze-331: -8192..8191
+        raise NotImplementedError
+
     def set_master_volume(self, level: float) -> bool:
         """level 0.0-1.0.  Return True if the backend applied/sent it.
         Backends that cannot do this return False (never raise)."""
@@ -87,8 +90,9 @@ class AudioBackend:
             self.cc(msg.channel, msg.control, msg.value)
         elif t == "program_change":
             self.program(msg.channel, msg.program)
-        # other message types (pitchwheel, sysex ...) are ignored, exactly
-        # as midi_io._send() does today.
+        elif t == "pitchwheel":          # v22ze-331
+            self.pitch_bend(msg.channel, msg.pitch)
+        # other message types (aftertouch, sysex ...) are ignored
 
 
 class MidiPortBackend(AudioBackend):
@@ -163,6 +167,9 @@ class MidiPortBackend(AudioBackend):
     def program(self, ch, prog, bank=0):
         self._out("program_change", channel=ch, program=prog)
 
+    def pitch_bend(self, ch, pitch):
+        self._out("pitchwheel", channel=ch, pitch=pitch)
+
     def set_master_volume(self, level: float) -> bool:
         """Best effort: MIDI Universal Real-Time SysEx 'Master Volume'.
         Many synths honour it, some ignore it -- True means 'sent'."""
@@ -215,6 +222,9 @@ class FluidSynthBackend(AudioBackend):
                 self._synth.program_select(9, self._sfid, 128, 0)
             return
         self._synth.program_select(ch, self._sfid, bank, prog)
+
+    def pitch_bend(self, ch, pitch):
+        self._synth.pitch_bend(ch, pitch)
 
     def set_master_volume(self, level: float) -> bool:
         """0.0-1.0 maps to FluidSynth gain 0.0-FLUIDSYNTH_GAIN_MAX."""

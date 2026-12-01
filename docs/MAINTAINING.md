@@ -293,6 +293,10 @@ used by the maintainer privately and are not in the repository.
 Stage 2 DONE (v22ze-329): `LyricsView` (View > Lyrics (karaoke)), text size Small/Large/Huge in the setting
 `lyrics_text_size`; line rules in `theory.karaoke_lines` (36 characters, cut between words). The window polls
 the position every 30 ms and redraws only when the line, syllable, size or window changes.
+Levels (v22ze-331): `Track.volume` = the loudest level; `theory.volume_reference` is read from the unchanged
+events, so playback and `to_mid` scale each controller 7 by volume/reference. `Transport._control_timeline`
+chases and sends 7, 11, pitch bend and bend range (RPN 0,0); `_reset_controls` puts 11, bend and range back.
+Not played: pan, reverb, chorus, modulation, mid-song instrument changes (also lost on save, open).
 The singing line (v22ze-330): `theory.find_voice_track` picks the track whose note starts match the syllables
 (name hints help; maintainer's judgment); `_voice_first` moves it to `song.tracks[0]` on load, sets
 `lyric_voice` and one staff. The reorder is real (saved with the file) because render order must equal track

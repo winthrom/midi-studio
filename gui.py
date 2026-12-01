@@ -258,6 +258,11 @@ from theory import (
     GM_INSTRUMENTS,
     NOTE_NAMES,
     VOICE,
+    VOICE_FORWARD_OTHERS,
+    chase_controls,
+    playback_controls,
+    scaled_volume,
+    volume_reference,
     find_lyrics,
     find_voice_track,
     karaoke_current,
@@ -3726,6 +3731,8 @@ class Song:
                     if msg.control == 7:
                         ch_tracks[ch].volume = msg.value
                     ch_tracks[ch].events.append(MidiEvent(abs_t, msg))
+                elif msg.type == "pitchwheel":   # v22ze-331: was dropped from single-track files
+                    ch_tracks[ch].events.append(MidiEvent(abs_t, msg))
             # Flush any unclosed notes (file truncated or missing note-off)
             for (ch, pitch), (s, v) in open_n.items():
                 dur = max(1, mid.ticks_per_beat // 2)
@@ -3837,6 +3844,10 @@ class Song:
                 _dd[_t] = _tp
             song.tempo_map = sorted(_dd.items())
         song._tempo_map_for = song.tempo
+        for _t331 in song.tracks:   # v22ze-331: the slider is the track's loudest level
+            _ref = volume_reference(_t331.events)
+            if _ref is not None:
+                _t331.volume = _ref
         _attach_lyrics(song, mid)   # v22ze-328
         _voice_first(song)          # v22ze-330
         return song
@@ -3952,6 +3963,7 @@ class Song:
         for tr in self.tracks:
             # v22ze-191: join ties and keep recorded sounding lengths
             merged = _sound_list(tr.notes, match_score)
+            ref331 = volume_reference(tr.events)
 
             mt = mido.MidiTrack()
             mt.name = tr.name
@@ -3998,7 +4010,14 @@ class Song:
                 )
             for e in tr.events:
                 if e.msg.type not in ("set_tempo", "time_signature", "program_change"):
-                    evs.append((e.tick, e.msg))
+                    m = e.msg   # v22ze-331: the file's volume changes follow the slider and the channel
+                    if m.type == "control_change" and m.control == 7:
+                        m = m.copy(value=scaled_volume(m.value, tr.volume, ref331))
+                    if m.type in ("control_change", "pitchwheel", "aftertouch", "polytouch"):
+                        m = m.copy(channel=tr.channel)
+                    evs.append((e.tick, m))
+            if any(e.tick == 0 and e.msg.type == "control_change" and e.msg.control == 7 for e in tr.events):
+                del evs[1]      # the file sets the volume at the start itself (scaled above)
             evs.sort(key=lambda x: x[0])
             prev = 0
             for tick, msg in evs:
@@ -6394,6 +6413,8 @@ class Song:
             out_tr = Track(name=tr.name, channel=tr.channel, program=tr.program, volume=tr.volume)
             out_tr.mute = tr.mute
             out_tr.solo = tr.solo
+            if getattr(tr, "volume_before_forward", None):   # v22ze-331
+                out_tr.volume_before_forward = tr.volume_before_forward
             if getattr(tr, "lyric_voice", False):   # v22ze-330
                 out_tr.lyric_voice, out_tr.staff_mode = True, tr.staff_mode
             # Copy non-note events (pedal CC, etc.) unchanged
@@ -8650,6 +8671,10 @@ def _sound_list(notes, match_score=False):   # v22ze-213
     return [p for p, _f in out]
 
 
+def voice_forward_on(song):   # v22ze-331
+    return any(getattr(t, "volume_before_forward", None) for t in song.tracks)
+
+
 class Transport:
     def __init__(self, song: Song):
         self.song = song
@@ -8666,6 +8691,78 @@ class Transport:
         self._metronome = False
         self._on_tick_cb = None
         self._play_until_tick = None  # if set, stop playback at this tick
+
+    # ── v22ze-331: volume, expression and pitch bends ────────────────────
+    def _send_bend(self, ch, pitch):
+        v = max(0, min(16383, int(pitch) + 8192))
+        _send_raw(0xE0 | ch, v & 0x7F, v >> 7)
+
+    def _send_bend_range(self, ch, semitones):
+        for control, value in ((101, 0), (100, 0), (6, semitones), (101, 127), (100, 127)):
+            _send_raw(0xB0 | ch, control, value)
+
+    def _send_level(self, tr, value=None):
+        """Send the track's volume; `value` is the file's own volume at this moment (None keeps the last one)."""
+        ref = volume_reference(tr.events)
+        if value is None:
+            value = self._file_vol.get(id(tr), ref)
+        else:
+            self._file_vol[id(tr)] = value
+        _send_raw(0xB0 | tr.channel, 7, tr.volume if value is None else scaled_volume(value, tr.volume, ref))
+
+    def set_level(self, tr):
+        """A Mixer slider moved: heard at once while playing."""
+        if self._playing and id(tr) in self._file_vol:
+            self._send_level(tr)
+
+    def _control_timeline(self, tracks, start_t, t2s):
+        """The (seconds, action) list that sets up each channel as it stands at `start_t` and follows the file after."""
+        self._file_vol = {}
+        self._bent = {}                       # channel -> True when its bend range was set (to be put back)
+        out = []
+        end = self.song.total_ticks()
+        setup = {}
+        for tr in tracks:
+            controls = playback_controls(tr.events)
+            ref = volume_reference(tr.events)
+            now = chase_controls(controls, start_t)
+            self._file_vol[id(tr)] = now.get("vol", ref)
+            out.append((0.0, lambda t=tr: self._send_level(t)))
+            ch = tr.channel
+            state = setup.setdefault(ch, {})
+            state.update((k, v) for k, v in now.items() if k != "vol")
+            if any(k == "range" for _t, k, _v in controls):
+                self._bent[ch] = True
+            else:
+                self._bent.setdefault(ch, False)
+            for tick, kind, value in controls:
+                if tick < start_t or tick > end:
+                    continue
+                if kind == "vol":
+                    act = lambda t=tr, v=value: self._send_level(t, v)
+                elif kind == "expr":
+                    act = lambda c=ch, v=value: _send_raw(0xB0 | c, 11, v)
+                elif kind == "bend":
+                    act = lambda c=ch, v=value: self._send_bend(c, v)
+                else:
+                    act = lambda c=ch, v=value: self._send_bend_range(c, v)
+                out.append((t2s(tick), act))
+        first = []
+        for ch, state in setup.items():
+            first.append((0.0, lambda c=ch, v=state.get("expr", 127): _send_raw(0xB0 | c, 11, v)))
+            if self._bent.get(ch):
+                first.append((0.0, lambda c=ch, v=state.get("range", 2): self._send_bend_range(c, v)))
+            first.append((0.0, lambda c=ch, v=state.get("bend", 0): self._send_bend(c, v)))
+        return first + out
+
+    def _reset_controls(self):
+        """After playback: nothing stays bent or turned down for the next piece or for playing live."""
+        bent, self._bent = getattr(self, "_bent", {}), {}
+        for ch, ranged in bent.items():
+            _send_raw(0xB0 | ch, 11, 127)
+            self._send_bend(ch, 0)
+            if ranged:
+                self._send_bend_range(ch, 2)
 
     def _all_sounds_off(self):
         """Send all-sounds-off (CC 120) + all-notes-off (CC 123) + sustain release
@@ -8861,6 +8958,10 @@ class Transport:
             print(f"[Transport._run] CRASHED: {_run_exc}")
             traceback.print_exc()
         finally:
+            try:   # v22ze-331
+                self._reset_controls()
+            except Exception as e:
+                print("[Transport] could not reset the controls:", e)
             self._clock = None  # v22ze-166
             self._playing = False
             self._recording = False
@@ -8880,8 +8981,9 @@ class Transport:
         def t2s(tick):
             return self._tmap_tick_to_sec(tick, tempo_map, start_t)
 
-        timeline = []
         has_solo = any(t.solo for t in song.tracks)
+        timeline = self._control_timeline(   # v22ze-331: first, so a setting comes before a note at its time
+            [t for t in song.tracks if not t.mute and (t.solo or not has_solo)], start_t, t2s)
         for tr in song.tracks:
             if tr.mute:
                 continue
@@ -8889,7 +8991,6 @@ class Transport:
                 continue
             ch = tr.channel
             timeline.append((0.0, lambda c=ch, pg=tr.program: _send_raw(0xC0 | c, pg)))
-            timeline.append((0.0, lambda c=ch, v=tr.volume: _send_raw(0xB0 | c, 7, v)))
             for note in _sound_list(tr.notes):    # v22ze-191
                 if note.tick < start_t:
                     continue
@@ -9542,6 +9643,9 @@ class LyricsView(tk.Toplevel):
         for key in ("small", "large", "huge"):
             tk.Radiobutton(tb, text=key.title(), value=key, variable=self._size, takefocus=0,
                            command=self._size_changed).pack(side=tk.LEFT, padx=2, pady=2)
+        self._voice_btn = tk.Button(tb, text="Bring out the voice", takefocus=0,   # v22ze-331
+                                    command=lambda: self.app._toggle_voice_forward())
+        self._voice_btn.pack(side=tk.LEFT, padx=(14, 2), pady=2)
         tk.Label(tb, text="   Space plays or stops.  Left and Right move one measure.",
                  fg="#555", anchor="w").pack(side=tk.LEFT)
         self.canvas = tk.Canvas(self, bg=self.BG, highlightthickness=0)
@@ -9596,6 +9700,9 @@ class LyricsView(tk.Toplevel):
             self._lines = karaoke_lines(ly)
             self._ticks = [s[0] for s in ly.syllables] if ly else []
             self._starts = [a for a, _b in self._lines]
+        label = "Normal balance" if voice_forward_on(self.app.song) else "Bring out the voice"
+        if self._voice_btn.cget("text") != label:   # v22ze-331
+            self._voice_btn.configure(text=label)
         cur = karaoke_current(self._ticks, self._position())
         line = max(0, karaoke_current(self._starts, max(cur, 0))) if self._lines else -1
         c = self.canvas
@@ -10310,6 +10417,12 @@ class MixerView(tk.Frame):
                 fg="#888",
                 font=("TkDefaultFont", fnt),
             ).pack(side=tk.LEFT, padx=20, pady=20)
+        if any(getattr(t, "lyric_voice", False) for _i, t, _n in _visible):   # v22ze-331
+            _on = voice_forward_on(self.app.song)
+            tk.Button(fr, text="Normal\nbalance" if _on else "Bring out\nthe voice",
+                      font=("TkDefaultFont", fnt_b, "bold"),
+                      command=lambda: self.after_idle(self.app._toggle_voice_forward)
+                      ).pack(side=tk.LEFT, padx=(4, 6), pady=4, anchor="n")
         for i, tr, display_name in _visible:
             col = tk.Frame(fr, bg="#16213e", relief=tk.RAISED, bd=1, padx=4, pady=4)
             col.pack(side=tk.LEFT, fill=tk.Y, padx=2)
@@ -10347,6 +10460,7 @@ class MixerView(tk.Frame):
                 def cb(*_):
                     self.app.song.tracks[idx].volume = v.get()
                     self.app.song.modified = True
+                    self.app.transport.set_level(self.app.song.tracks[idx])   # v22ze-331
 
                 return cb
 
@@ -24160,6 +24274,35 @@ class MidisoftStudio:
             except Exception: pass
         vr = VerticalRollView(self.root, self)
         self._open_windows.append(vr)
+
+    def _toggle_voice_forward(self):   # v22ze-331
+        """The singing track to full volume and the others down; pressing again restores what was not moved by hand."""
+        song = self.song
+        playing = [t for t in song.tracks if t.notes]
+        if voice_forward_on(song):
+            for t in song.tracks:
+                saved = getattr(t, "volume_before_forward", None)
+                if saved:
+                    if t.volume == saved[1]:
+                        t.volume = saved[0]
+                    del t.volume_before_forward
+        else:
+            if not any(getattr(t, "lyric_voice", False) for t in playing):
+                messagebox.showinfo("Bring out the voice", "No singing track was found in this piece. It is found "
+                                    "when you open a file with lyrics.", parent=self.root)
+                return
+            for t in playing:
+                new = 127 if getattr(t, "lyric_voice", False) else int(round(t.volume * VOICE_FORWARD_OTHERS))
+                t.volume_before_forward = (t.volume, new)
+                t.volume = new
+        song.modified = True
+        for t in playing:
+            self.transport.set_level(t)
+        try:
+            if self._mixer_pane is not None:
+                self._mixer_pane.refresh()
+        except Exception as e:
+            print("[Mixer] could not refresh:", e)
 
     def _open_lyrics_view(self):   # v22ze-329
         self.root.focus_set()   # dismiss any open menu

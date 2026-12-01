@@ -1084,6 +1084,8 @@ def _send_raw(status, d1, d2=0):
             _send(mido.Message("control_change", channel=c, control=d1, value=d2))
         elif t == 0xC0:
             _send(mido.Message("program_change", channel=c, program=d1))
+        elif t == 0xE0:   # v22ze-331: d1, d2 = low and high 7 bits
+            _send(mido.Message("pitchwheel", channel=c, pitch=((d2 << 7) | d1) - 8192))
     except:
         pass
 

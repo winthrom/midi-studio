@@ -449,3 +449,50 @@ def find_voice_track(syllable_ticks, tracks, ticks_per_beat):
         if best is None or score > best[0]:
             best = (score, i)
     return None if best is None else best[1]
+
+
+# ---- v22ze-331: the file's volume, expression and pitch bends ---------------------------------------------------------
+def volume_reference(events):
+    """The loudest channel volume (controller 7) a track's events set, or None when they set none."""
+    values = [e.msg.value for e in events if e.msg.type == "control_change" and e.msg.control == 7]
+    return max(values) if values else None
+
+
+def scaled_volume(value, level, reference):
+    """The volume to send where the file says `value`, for a track whose slider stands at `level` (its loudest level)."""
+    if not reference:
+        return level
+    return max(0, min(127, int(round(value * level / float(reference)))))
+
+
+def playback_controls(events):
+    """[(tick, kind, value)] in order: "vol" (controller 7), "expr" (11), "bend" (-8192..8191) and "range" (the bend
+    range in semitones: controller 6 while registered parameter 0,0 is selected)."""
+    out = []
+    msb = lsb = None
+    for e in sorted(events, key=lambda e: e.tick):
+        m = e.msg
+        if m.type == "pitchwheel":
+            out.append((e.tick, "bend", m.pitch))
+        elif m.type == "control_change":
+            if m.control == 7:
+                out.append((e.tick, "vol", m.value))
+            elif m.control == 11:
+                out.append((e.tick, "expr", m.value))
+            elif m.control == 101:
+                msb = m.value
+            elif m.control == 100:
+                lsb = m.value
+            elif m.control in (98, 99):          # a maker's own parameter is selected: controller 6 is not the range
+                msb = lsb = None
+            elif m.control == 6 and msb == 0 and lsb == 0:
+                out.append((e.tick, "range", m.value))
+    return out
+
+
+def chase_controls(controls, tick):
+    """{kind: value} in force just before `tick`."""
+    return {kind: value for t, kind, value in controls if t < tick}
+
+
+VOICE_FORWARD_OTHERS = 0.6        # "Bring out the voice": the other tracks' share of their level (maintainer's judgment)
