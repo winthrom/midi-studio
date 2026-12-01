@@ -259,6 +259,7 @@ from theory import (
     NOTE_NAMES,
     VOICE,
     find_lyrics,
+    find_voice_track,
     karaoke_current,
     karaoke_lines,
     karaoke_pieces,
@@ -3221,6 +3222,22 @@ def _attach_lyrics(song, mid):   # v22ze-328
         song.lyrics = None
 
 
+def _voice_first(song):   # v22ze-330
+    """Move the track that sings the words to the top, so it is drawn (and printed) directly under them."""
+    ly = getattr(song, "lyrics", None)
+    if not ly or not ly.syllables or sum(1 for t in song.tracks if t.notes) < 2:
+        return
+    i = find_voice_track([s[0] for s in ly.syllables],
+                         [(t.name, t.program, t.channel, [n.tick for n in t.notes]) for t in song.tracks],
+                         song.ticks_per_beat)
+    if i is None:
+        return
+    tr = song.tracks.pop(i)
+    tr.lyric_voice = True          # one staff, and never one of a piano's two hands
+    tr.staff_mode = "single"
+    song.tracks.insert(0, tr)
+
+
 class Song:
     def __init__(self):
         self.ticks_per_beat = 480
@@ -3821,6 +3838,7 @@ class Song:
             song.tempo_map = sorted(_dd.items())
         song._tempo_map_for = song.tempo
         _attach_lyrics(song, mid)   # v22ze-328
+        _voice_first(song)          # v22ze-330
         return song
 
     # ── MIDI export ──────────────────────────────────────────────────────────
@@ -6376,6 +6394,8 @@ class Song:
             out_tr = Track(name=tr.name, channel=tr.channel, program=tr.program, volume=tr.volume)
             out_tr.mute = tr.mute
             out_tr.solo = tr.solo
+            if getattr(tr, "lyric_voice", False):   # v22ze-330
+                out_tr.lyric_voice, out_tr.staff_mode = True, tr.staff_mode
             # Copy non-note events (pedal CC, etc.) unchanged
             out_tr.events = _bk.deepcopy(tr.events)
 
@@ -7256,7 +7276,8 @@ class Song:
 
         def is_piano(tr):
             # v22ze-196: the drum channel is never a piano
-            return getattr(tr, 'channel', 0) != 9 and 0 <= tr.program <= 7
+            return (getattr(tr, 'channel', 0) != 9 and 0 <= tr.program <= 7
+                    and not getattr(tr, 'lyric_voice', False))   # v22ze-330
 
         def analyze_velocity(notes):
             """Analyze velocity distribution in notes.
@@ -12153,6 +12174,8 @@ class ScoreView(tk.Frame):
             # "Track 3") showed two separate grand staves on screen while
             # the exported PDF correctly showed one.  This brings the two
             # renderers back into agreement using the SAME criterion.
+            if getattr(ta, "lyric_voice", False) or getattr(tb, "lyric_voice", False):   # v22ze-330
+                return False
             return (
                 ta.program in self._GRAND_STAFF_PROGRAMS
                 and tb.program in self._GRAND_STAFF_PROGRAMS
@@ -18026,6 +18049,8 @@ def _hand_tracks(song):   # v22ze-206
     piano = frozenset(range(0, 8)) | frozenset(range(16, 24))
     for i in range(len(tr) - 1):
         a, b = tr[i], tr[i + 1]
+        if getattr(a, "lyric_voice", False) or getattr(b, "lyric_voice", False):   # v22ze-330
+            continue
         if not a.notes or not b.notes:
             continue
         if (_hint(a.name or "") == "R" and _hint(b.name or "") == "L") or \

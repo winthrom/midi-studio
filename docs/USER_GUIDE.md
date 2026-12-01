@@ -190,6 +190,7 @@ That is all you need to listen. Everything else in this guide is optional.
 
 - **Score View** (Ctrl+1), **Piano Roll** (Ctrl+2), **MIDI List** (Ctrl+3) and **Mixer**.
 - **Lyrics (karaoke)**: the words of a file that has them, in large text, with the line being sung and the next one. The syllable being sung is orange and underlined; the ones already sung are light blue. Choose **Small**, **Large** or **Huge** text; the choice is remembered, and a line too wide for the window is drawn smaller. Space plays or stops, Home rewinds, and Left and Right move one measure. A very long line of words is shown as two or more lines. A syllable stays lit until the next one starts, also through a break with no singing. The window shows words; it does not sing them.
+- **The singing line**: when you open a file with lyrics, the track whose notes go with the words is moved to the top, directly under the words in the score, and gets one staff. Saving the file keeps that order. If no track clearly fits the words, the order is not changed.
 - **Listening speed ▸**: 50%, 60%, 70%, 80%, 90% or 100% (as written), or **Other speed…** to type any value in Score Settings. It changes only what you hear (section 6).
 
 **Setup**

@@ -293,6 +293,10 @@ used by the maintainer privately and are not in the repository.
 Stage 2 DONE (v22ze-329): `LyricsView` (View > Lyrics (karaoke)), text size Small/Large/Huge in the setting
 `lyrics_text_size`; line rules in `theory.karaoke_lines` (36 characters, cut between words). The window polls
 the position every 30 ms and redraws only when the line, syllable, size or window changes.
+The singing line (v22ze-330): `theory.find_voice_track` picks the track whose note starts match the syllables
+(name hints help; maintainer's judgment); `_voice_first` moves it to `song.tracks[0]` on load, sets
+`lyric_voice` and one staff. The reorder is real (saved with the file) because render order must equal track
+order for clicking and editing.
 Singing voice (decided 2026-11-30): deferred until the lyrics stages are proven. `theory.VOICE` (`VoiceStub`)
 does nothing; `Transport.play` calls `start(song, tick)`, the end of `Transport._run` calls `stop()` (playback
 thread), and `export_for_singing` raises NotImplementedError. No menu item until a voice exists. Idea to test

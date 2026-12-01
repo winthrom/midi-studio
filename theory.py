@@ -2,6 +2,7 @@
 """Musical theory data and constants."""
 
 import bisect
+import re
 
 GM_INSTRUMENTS = [
     "Acoustic Grand Piano",
@@ -405,3 +406,46 @@ class VoiceStub:
 
 
 VOICE = VoiceStub()
+
+
+# ---- v22ze-330: which track sings the words ---------------------------------------------------------------------------
+_VOICE_NAME = re.compile(r"\b(vocals?|voice|vox|sing\w*|melody|solo|lead|soprano|alto|tenor|baritone)\b", re.I)
+_HAND_NAME = re.compile(r"\b(right|left|rh|lh)\b", re.I)
+_KEYBOARD = frozenset(range(0, 8)) | frozenset(range(16, 24))
+
+
+def find_voice_track(syllable_ticks, tracks, ticks_per_beat):
+    """The index of the track that sings the words, or None when no track clearly does.
+    tracks: [(name, program, channel, [note start ticks])].  A singing line is (mostly) one note at a time, and its notes
+    start where the syllables do.  Maintainer's judgment, not a published method."""
+    syl = sorted(set(syllable_ticks))
+    if len(syl) < 4:
+        return None
+    tol = max(1, ticks_per_beat // 8)
+
+    def _near(ticks, t):
+        i = bisect.bisect_left(ticks, t - tol)
+        return i < len(ticks) and ticks[i] <= t + tol
+
+    best = None
+    for i, (name, program, channel, starts) in enumerate(tracks):
+        on = sorted(set(starts))
+        if channel == 9 or not on or len(on) < 0.8 * len(starts):          # drums, empty, or mostly chords
+            continue
+        named = bool(_VOICE_NAME.search(name or "")) and "piano" not in (name or "").lower()
+        if not named:
+            if _HAND_NAME.search(name or ""):
+                continue
+            if program in _KEYBOARD:       # could be a piano's right hand: only if two other piano tracks remain
+                others = sum(1 for k, t in enumerate(tracks) if k != i and t[3] and t[2] != 9 and t[1] in _KEYBOARD)
+                if others == 1:
+                    continue
+        recall = sum(1 for t in syl if _near(on, t)) / float(len(syl))
+        precision = sum(1 for t in on if _near(syl, t)) / float(len(on))
+        f = 2 * recall * precision / (recall + precision) if recall + precision else 0.0
+        if recall < 0.5 or f < (0.35 if named else 0.6):
+            continue
+        score = f + (0.15 if named else 0.0)
+        if best is None or score > best[0]:
+            best = (score, i)
+    return None if best is None else best[1]
