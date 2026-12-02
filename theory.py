@@ -498,3 +498,85 @@ def chase_controls(controls, tick):
 def background_level(base, percent):   # v22ze-332
     """A background track's level when the background is held at `percent` of its own level."""
     return max(0, min(127, int(round(base * percent / 100.0))))
+
+
+# ---- v22ze-334: lyrics in print and MusicXML --------------------------------------------------------------------------
+def place_syllables(syllables, onset_ticks, ticks_per_beat):
+    """Give each syllable the note start it belongs to.
+
+    syllables: Lyrics.syllables = [(tick, text, joined, newline)].  onset_ticks: where the singing line's notes start
+    (not the second piece of a tied note), in time order.  Each syllable goes to the nearest unused start at or after the
+    previous one, if it is within a quarter of a beat (maintainer's judgment).  Returns (entries, placed): entries is a
+    list the length of onset_ticks, each None or (text, syllabic), syllabic being "single", "begin", "middle" or "end";
+    placed is how many syllables found a note."""
+    on = list(onset_ticks)
+    tol = max(1, ticks_per_beat // 4)
+    entries = [None] * len(on)
+    chosen = []                      # (onset index, text, joined) in order
+    ptr = 0
+    for tick, text, joined, _nl in sorted(syllables, key=lambda s: s[0]):
+        j = bisect.bisect_left(on, tick, lo=ptr)
+        best = None
+        for k in (j - 1, j):
+            if ptr <= k < len(on) and abs(on[k] - tick) <= tol:
+                if best is None or abs(on[k] - tick) < abs(on[best] - tick):
+                    best = k
+        if best is None:
+            continue
+        chosen.append((best, text, joined))
+        ptr = best + 1
+    prev_joined = False
+    for idx, text, joined in chosen:
+        syl = ("middle" if joined else "end") if prev_joined else ("begin" if joined else "single")
+        entries[idx] = (text, syl)
+        prev_joined = joined
+    return entries, len(chosen)
+
+
+def lyricmode_text(entries):
+    r"""LilyPond \lyricmode lines for place_syllables entries: a quoted syllable, -- between the parts of a word,
+    _ for a note that has none."""
+    toks = []
+    for e in entries:
+        if e is None:
+            toks.append("_")
+            continue
+        text = e[0].replace("\\", "\\\\").replace('"', '\\"')
+        toks.append('"%s"' % text)
+        if e[1] in ("begin", "middle"):
+            toks.append("--")
+    lines, line = [], []
+    for t in toks:
+        line.append(t)
+        if len(line) >= 10 and t != "--":
+            lines.append(" ".join(line))
+            line = []
+    if line:
+        lines.append(" ".join(line))
+    return lines
+
+
+def collect_onsets(state, text, piece_ticks):
+    """Note starts of one written bar.  text: the bar as LilyPond writes it; piece_ticks: one entry per note or chord
+    written (the start tick of its first piece, None for a later piece of a split note), in order.  A note written tied
+    to the one before it is not a new start (LilyPond puts one syllable under both).  state: {"ticks": [], "ok": True,
+    "tied": False}, carried from bar to bar; "ok" turns False if the bar cannot be matched to its notes."""
+    k = 0
+    for tok in re.findall(r"<[^>]*>\S*|\S+", text):   # a chord <c e g>4 is one token
+        c = tok[:1]
+        if c in ("r", "s"):
+            state["tied"] = False
+            continue
+        if not (c == "<" or c in "abcdefg"):
+            continue
+        if k >= len(piece_ticks):
+            state["ok"] = False
+            return
+        pt = piece_ticks[k]
+        k += 1
+        was, state["tied"] = state["tied"], ("~" in tok)
+        if was or pt is None:
+            continue
+        state["ticks"].append(pt)
+    if k != len(piece_ticks):
+        state["ok"] = False

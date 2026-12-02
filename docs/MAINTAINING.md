@@ -311,8 +311,14 @@ Singing voice (decided 2026-11-30): deferred until the lyrics stages are proven.
 does nothing; `Transport.play` calls `start(song, tick)`, the end of `Transport._run` calls `stop()` (playback
 thread), and `export_for_singing` raises NotImplementedError. No menu item until a voice exists. Idea to test
 first: whether OpenUTAU takes our words and melody; do not build a voice recorder (RecStar and OREMO exist).
-Stage 3 (lyrics in print, LilyPond and MusicXML: word
-to note matching, hyphens, melismas) and stage 4 (typing and editing lyrics, Undo, follow-the-notes) are still to do.
+Stage 3 DONE (v22ze-334): `Song.to_ly` writes `\\new Voice` plus `\\new Lyrics \\lyricsto` for the `lyric_voice` track.
+`build_measure_str.piece_ticks` says where each written note starts; `theory.collect_onsets` turns that and the bar text
+into the note starts LilyPond counts (a note tied from the one before takes no syllable of its own);
+`theory.place_syllables` gives each syllable the nearest start within a quarter beat; `lyricmode_text` writes the words
+(`_` for a note with none, `--` inside a word).  MusicXML does NOT use the LilyPond words (python-ly drops quoted
+words and misplaces skips): `to_ly(lyrics=False, lyrics_plan=[...])` returns where the words go and
+`_add_musicxml_lyrics` writes `<lyric>` by note position.  If the bars cannot be matched to the notes the words are
+skipped and the console says so.  Stage 4 (typing and editing lyrics, Undo, follow-the-notes) is still to do.
 Lyrics move with the notes only in stage 4: until then a tool that changes note times does not move the words.
 
 ### 0.4.2 (planned): security and the fixes it needs

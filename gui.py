@@ -264,6 +264,9 @@ from theory import (
     scaled_volume,
     volume_reference,
     find_lyrics,
+    place_syllables,
+    lyricmode_text,
+    collect_onsets,
     find_voice_track,
     karaoke_current,
     karaoke_lines,
@@ -1762,6 +1765,58 @@ def _fix_musicxml_stray_chord_notes(xml_doc):
                 m.insert(pos + 1, s)
                 moved += 1
     return moved
+
+
+def _add_musicxml_lyrics(xml_doc, song, plan):   # v22ze-334
+    """Put the words into a python-ly MusicXML document.  plan: {"part": index of the part that holds the singing line,
+    "marks": {note start tick: (text, syllabic)}}.  Each note of that part that starts at a marked tick gets a <lyric>
+    (a later piece of a tied note starts elsewhere, so gets none).  Returns how many words were written."""
+    root = xml_doc.tree.getroot()
+    parts = root.findall("part")
+    if not plan or plan.get("part") is None or plan["part"] >= len(parts):
+        return 0
+    marks = plan.get("marks") or {}
+    ticks = sorted(marks)
+    if not ticks:
+        return 0
+    import bisect as _bis
+    tol = max(1, song.ticks_per_beat // 16 + 1)
+    mmap = song.get_measure_map()
+    written, div = 0, 1
+    for mi, m in enumerate(parts[plan["part"]].findall("measure")):
+        a = m.find("attributes")
+        if a is not None and a.find("divisions") is not None:
+            div = int(a.find("divisions").text)
+        if mi >= len(mmap):
+            break
+        ms, me, num, den = mmap[mi][1], mmap[mi][2], mmap[mi][3], mmap[mi][4]
+        bar_div = max(1, div * 4 * num / den)
+        pos = last = 0
+        for e in m:
+            if e.tag == "backup":
+                pos -= int(e.findtext("duration"))
+            elif e.tag == "forward":
+                pos += int(e.findtext("duration"))
+            elif e.tag == "note":
+                d = int(e.findtext("duration") or 0)
+                ch = e.find("chord") is not None
+                s = last if ch else pos
+                if not ch:
+                    last = pos
+                    pos += d
+                if ch or e.find("pitch") is None or e.find("rest") is not None:
+                    continue
+                target = ms + s * (me - ms) / bar_div
+                j = _bis.bisect_left(ticks, target - tol)
+                if j >= len(ticks) or ticks[j] > target + tol:
+                    continue
+                text, syl = marks.pop(ticks[j])
+                ticks.pop(j)
+                ly = ET.SubElement(e, "lyric", {"number": "1"})
+                ET.SubElement(ly, "syllabic").text = syl
+                ET.SubElement(ly, "text").text = text
+                written += 1
+    return written
 
 
 def _musicxml_true_ties(song):
@@ -6647,7 +6702,8 @@ class Song:
 
         return out
 
-    def to_ly(self, path, show_bar_numbers=True, staff_size=16, short_rests=False):
+    def to_ly(self, path, show_bar_numbers=True, staff_size=16, short_rests=False, lyrics=True,
+              lyrics_plan=None):
         r"""Export to LilyPond 2.26+ format.
         Design decisions:
             * Uses \\absolute pitch mode — no relative-interval arithmetic errors.
@@ -6990,6 +7046,7 @@ class Song:
                              if not (getattr(n, "articulation", "") == "tie_continuation"
                                      and n.pitch not in _tp and int(n.tick) - cursor_start < grid)]
             build_measure_str.tied_out = set()
+            build_measure_str.piece_ticks = []   # v22ze-334
 
             # ── Step 1: snap note positions to grid ───────────────────────────
             snapped_notes = []
@@ -7135,6 +7192,7 @@ class Song:
                         pitches = " ".join(pitch_ly(n) + (_fl_txt(n) if _pi == 0 else "") + (_tie(n) if _lastp else "~") for n in chord_notes)
                         mstr.append("<" + pitches + ">" + _UDUR[_pv] + _trem + _post)
                     mstr_kind.append("staccato" if _sfx == "-." else "note")   # v22ze-265
+                    build_measure_str.piece_ticks.append(cursor_start + tick if _pi == 0 else None)   # v22ze-334
                 cur_u = on_u + sum(_pieces)
 
             # ── Fill the tail of the bar ──────────────────────────────
@@ -7594,7 +7652,7 @@ class Song:
         _ly_slots = _strike_slots(self, max(1, tpb // NOTATION_DIVISION), tpb, split_close=True)   # v22ze-247, 281
 
         def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False,
-                        marks=None, omarks=None):
+                        marks=None, omarks=None, onsets_out=None):
             """Write a single \\absolute voice variable with per-measure time sigs.
 
             density_map / emit_spacing (v22z): when emit_spacing is True and
@@ -7704,6 +7762,8 @@ class Song:
                                           if getattr(n, "articulation", "") == "tie_continuation"
                                           and me <= n.tick < me + max(1, tpb // NOTATION_DIVISION)}
                 mstr = build_measure_str(mn, ms, tpm)
+                if onsets_out is not None:   # v22ze-334: where this bar's notes start, for the words
+                    collect_onsets(onsets_out, mstr, list(getattr(build_measure_str, "piece_ticks", [])))
 
                 _dm = _auto_marks.get(m_idx) if use_dynamics else None   # v22ze-248
                 if _dm and mn:
@@ -7725,7 +7785,7 @@ class Song:
 
             # ── Write file ────────────────────────────────────────────────────────
 
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:   # v22ze-334: LilyPond reads UTF-8
             print(f"[LY] Writing: {path}")
             W(f, '\\version "' + _lilypond_version_string() + '"')
             W(f)
@@ -7972,16 +8032,49 @@ class Song:
                     clef = _track_clef(tr, notes)   # v22ze-324: the person's choice, else by the median pitch
                     print("[LY] Writing single staff")
                     _density_map = compute_measure_density(notes, mmap)
+                    _lyr = None   # v22ze-334: the words go under the singing line
+                    _syl = getattr(getattr(self, "lyrics", None), "syllables", None)
+                    if getattr(tr, "lyric_voice", False) and _syl:
+                        _lyr = {"ticks": [], "ok": True, "tied": False}
                     write_voice(f, vbase, notes, clef, mmap, _density_map, emit_spacing=True,
                                 fixed_clef=getattr(tr, "clef_mode", "auto") in ("treble", "bass"),
                                 marks=_marks_of(tr, "upper") if clef == "treble" else None,   # v22ze-325
-                                omarks=_octave_of(tr, "upper"))   # v22ze-326
-                    entry = (
+                                omarks=_octave_of(tr, "upper"),   # v22ze-326
+                                onsets_out=_lyr)
+                    _words = []
+                    if _lyr is not None:
+                        if not _lyr["ok"]:
+                            print("[LY] words skipped: the bars could not be matched to the notes")
+                        else:
+                            _ent, _placed = place_syllables(_syl, _lyr["ticks"], tpb)
+                            print("[LY] words: %d of %d syllables placed" % (_placed, len(_syl)))
+                            if _placed * 10 < len(_syl) * 6:
+                                print("[LY] words skipped: only %d of %d syllables found a note" % (_placed, len(_syl)))
+                                _placed = 0
+                            if _placed:
+                                _words = lyricmode_text(_ent)
+                                if lyrics_plan is not None:
+                                    lyrics_plan.append({"track": ti, "marks": {
+                                        _lyr["ticks"][k]: e for k, e in enumerate(_ent) if e}})
+                    if _words and lyrics:
+                        W(f, vbase + "Words = \\lyricmode {")
+                        for _wl in _words:
+                            W(f, "  " + _wl)
+                        W(f, "}\n")
+                    _staff_open = (
                         "    \\new Staff \\with {\n"
                         '      instrumentName = #(ms-nm "' + (_sn := _ly_reg_staff(tr))[0] + '")\n'
                         '      shortInstrumentName = #(ms-sn "' + _sn[1] + '")\n'
-                        "    } { \\" + vbase + " }"
-                    )
+                        "    } ")
+                    if _words and lyrics:
+                        entry = (_staff_open + "<<\n"
+                                 '      \\new Voice = "' + vbase + '" { \\' + vbase + " }\n"
+                                 '      \\new Lyrics \\lyricsto "' + vbase + '" { \\' + vbase + "Words }\n"
+                                 "    >>")
+                    else:
+                        entry = _staff_open + "{ \\" + vbase + " }"
+                    if lyrics_plan and lyrics_plan[-1].get("track") == ti and "part" not in lyrics_plan[-1]:
+                        lyrics_plan[-1]["part"] = len(score_entries)   # which staff of the score, counted from 0
                     score_entries.append(entry)
                     ti += 1
 
@@ -22345,7 +22438,9 @@ class MidisoftStudio:
         try:
             with tempfile.TemporaryDirectory() as tmpdir:
                 ly_path = os.path.join(tmpdir, "score.ly")
-                self.song.to_ly(ly_path, short_rests=bool(getattr(self, '_short_rests_var', None) and self._short_rests_var.get()))   # same generator PDF export uses
+                _lyr_plan = []   # v22ze-334
+                self.song.to_ly(ly_path, short_rests=bool(getattr(self, '_short_rests_var', None) and self._short_rests_var.get()),
+                                lyrics=False, lyrics_plan=_lyr_plan)   # same generator PDF export uses
                 with open(ly_path, encoding="utf-8") as f:
                     ly_text = f.read()
             # Local-only substitutions -- see docstrings. Only affect this
@@ -22373,6 +22468,9 @@ class MidisoftStudio:
             _fix_musicxml_ties(xml_doc, _musicxml_true_ties(self.song))   # v22ze-242
             _add_musicxml_velocity(xml_doc, self.song)   # v22ze-244
             _fix_musicxml_octave_shift(xml_doc)   # v22ze-245
+            for _p in _lyr_plan:   # v22ze-334
+                _n = _add_musicxml_lyrics(xml_doc, self.song, _p)
+                print("[MusicXML] words written: %d" % _n)
             atomic_write(path, xml_doc.write)
         except Exception as e:
             messagebox.showerror("MusicXML Export Failed", str(e), parent=self.root)
