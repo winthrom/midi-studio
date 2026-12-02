@@ -176,21 +176,29 @@ tr.stop(); time.sleep(0.2)
 n = len(sent); tr.set_level(song.tracks[1]); assert len(sent) == n      # nothing is sent when stopped
 """)
 
-    def test_bring_out_the_voice(self):
+    def test_background_slider(self):
         self.run_code("""
 import types
 song.tracks[0].lyric_voice = True
 song.tracks[0].volume = 90
 app = types.SimpleNamespace(song=song, transport=tr, _mixer_pane=None)
-app.toggle = types.MethodType(gui.MidisoftStudio._toggle_voice_forward, app)
-app.toggle()
+app.setbg = types.MethodType(gui.MidisoftStudio._set_background, app)
+assert gui.background_percent(song) == 100
+app.setbg(100)
+assert [t.volume for t in song.tracks] == [90, 100]          # nothing to undo
+app.setbg(60)
 assert [t.volume for t in song.tracks] == [127, 60] and gui.voice_forward_on(song)
-app.toggle()
-assert [t.volume for t in song.tracks] == [90, 100] and not gui.voice_forward_on(song)
-app.toggle()
-song.tracks[1].volume = 33                                   # moved by hand
-app.toggle()
-assert [t.volume for t in song.tracks] == [90, 33]
+assert gui.background_percent(song) == 60
+app.setbg(30)
+assert [t.volume for t in song.tracks] == [127, 30]          # 30% of its own level, not of 60%
+song.tracks[1].volume = 50                                   # moved by hand
+app.setbg(40)
+assert [t.volume for t in song.tracks] == [127, 20]
+app.setbg(0)
+assert [t.volume for t in song.tracks] == [127, 0]
+app.setbg(100)
+assert [t.volume for t in song.tracks] == [90, 50] and not gui.voice_forward_on(song)
+assert gui.background_percent(song) == 100
 """)
 
 

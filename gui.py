@@ -258,7 +258,7 @@ from theory import (
     GM_INSTRUMENTS,
     NOTE_NAMES,
     VOICE,
-    VOICE_FORWARD_OTHERS,
+    background_level,
     chase_controls,
     playback_controls,
     scaled_volume,
@@ -8675,6 +8675,20 @@ def voice_forward_on(song):   # v22ze-331
     return any(getattr(t, "volume_before_forward", None) for t in song.tracks)
 
 
+def background_percent(song):   # v22ze-332
+    """The share of their own level the other tracks are held at while the voice is brought out (100 = normal)."""
+    if not voice_forward_on(song):
+        return 100
+    p = getattr(song, "background_pct", None)
+    if p is not None:
+        return p
+    for t in song.tracks:
+        s = getattr(t, "volume_before_forward", None)
+        if s and s[0] and not getattr(t, "lyric_voice", False):
+            return max(0, min(100, int(round(s[1] * 100.0 / s[0]))))
+    return 100
+
+
 class Transport:
     def __init__(self, song: Song):
         self.song = song
@@ -9643,9 +9657,15 @@ class LyricsView(tk.Toplevel):
         for key in ("small", "large", "huge"):
             tk.Radiobutton(tb, text=key.title(), value=key, variable=self._size, takefocus=0,
                            command=self._size_changed).pack(side=tk.LEFT, padx=2, pady=2)
-        self._voice_btn = tk.Button(tb, text="Bring out the voice", takefocus=0,   # v22ze-331
-                                    command=lambda: self.app._toggle_voice_forward())
-        self._voice_btn.pack(side=tk.LEFT, padx=(14, 2), pady=2)
+        self._bg = None   # v22ze-332
+        if any(getattr(t, "lyric_voice", False) for t in app.song.tracks):
+            tk.Label(tb, text="Background:").pack(side=tk.LEFT, padx=(14, 2))
+            self._bg = tk.Scale(tb, from_=0, to=100, orient=tk.HORIZONTAL, length=150, takefocus=0,
+                                highlightthickness=0, showvalue=True,
+                                command=lambda v: self.app._set_background(int(float(v))))
+            self._bg.set(background_percent(app.song))
+            self._bg.pack(side=tk.LEFT, padx=(0, 2))
+            self._bg.bind("<ButtonRelease-1>", lambda e: self.canvas.focus_set(), add="+")
         tk.Label(tb, text="   Space plays or stops.  Left and Right move one measure.",
                  fg="#555", anchor="w").pack(side=tk.LEFT)
         self.canvas = tk.Canvas(self, bg=self.BG, highlightthickness=0)
@@ -9700,9 +9720,10 @@ class LyricsView(tk.Toplevel):
             self._lines = karaoke_lines(ly)
             self._ticks = [s[0] for s in ly.syllables] if ly else []
             self._starts = [a for a, _b in self._lines]
-        label = "Normal balance" if voice_forward_on(self.app.song) else "Bring out the voice"
-        if self._voice_btn.cget("text") != label:   # v22ze-331
-            self._voice_btn.configure(text=label)
+        if self._bg is not None:   # v22ze-332
+            want = background_percent(self.app.song)
+            if int(self._bg.get()) != want:
+                self._bg.set(want)
         cur = karaoke_current(self._ticks, self._position())
         line = max(0, karaoke_current(self._starts, max(cur, 0))) if self._lines else -1
         c = self.canvas
@@ -10366,6 +10387,19 @@ class MixerView(tk.Frame):
         self._zoom = 1.0
         self._build()
 
+    def sync_levels(self):   # v22ze-332
+        """Move the sliders to the levels the tracks now have, without rebuilding the strip (one may be in use)."""
+        try:
+            song = self.app.song
+            for i, v in getattr(self, "_level_vars", {}).items():
+                if i < len(song.tracks) and v.get() != song.tracks[i].volume:
+                    v.set(song.tracks[i].volume)
+            bv = getattr(self, "_background_var", None)
+            if bv is not None and bv.get() != background_percent(song):
+                bv.set(background_percent(song))
+        except Exception as e:
+            print("[Mixer] could not move sliders:", e)
+
     def zoom_in(self):
         self._zoom = min(2.0, self._zoom * 1.2)
         self._build()
@@ -10417,12 +10451,18 @@ class MixerView(tk.Frame):
                 fg="#888",
                 font=("TkDefaultFont", fnt),
             ).pack(side=tk.LEFT, padx=20, pady=20)
-        if any(getattr(t, "lyric_voice", False) for _i, t, _n in _visible):   # v22ze-331
-            _on = voice_forward_on(self.app.song)
-            tk.Button(fr, text="Normal\nbalance" if _on else "Bring out\nthe voice",
-                      font=("TkDefaultFont", fnt_b, "bold"),
-                      command=lambda: self.after_idle(self.app._toggle_voice_forward)
-                      ).pack(side=tk.LEFT, padx=(4, 6), pady=4, anchor="n")
+        self._level_vars = {}   # v22ze-332
+        self._background_var = None
+        if any(getattr(t, "lyric_voice", False) for _i, t, _n in _visible):
+            bcol = tk.Frame(fr, bg="#16213e", relief=tk.RAISED, bd=1, padx=4, pady=4)
+            bcol.pack(side=tk.LEFT, fill=tk.Y, padx=(4, 6))
+            tk.Label(bcol, text="Background", bg="#16213e", fg="white",
+                     font=("TkDefaultFont", fnt)).pack()
+            self._background_var = tk.IntVar(value=background_percent(self.app.song))
+            tk.Scale(bcol, from_=100, to=0, variable=self._background_var, orient=tk.VERTICAL,
+                     bg="#16213e", fg="white", troughcolor="#0f3460", highlightthickness=0,
+                     length=scale_len,
+                     command=lambda v: self.app._set_background(int(float(v)))).pack()
         for i, tr, display_name in _visible:
             col = tk.Frame(fr, bg="#16213e", relief=tk.RAISED, bd=1, padx=4, pady=4)
             col.pack(side=tk.LEFT, fill=tk.Y, padx=2)
@@ -10455,6 +10495,7 @@ class MixerView(tk.Frame):
             vcol.pack(side=tk.LEFT)
             tk.Label(vcol, text="Vol", bg="#16213e", fg="white", font=("TkDefaultFont", fnt)).pack()
             vv = tk.IntVar(value=tr.volume)
+            self._level_vars[i] = vv   # v22ze-332
 
             def mk_v(idx, v):
                 def cb(*_):
@@ -24275,34 +24316,43 @@ class MidisoftStudio:
         vr = VerticalRollView(self.root, self)
         self._open_windows.append(vr)
 
-    def _toggle_voice_forward(self):   # v22ze-331
-        """The singing track to full volume and the others down; pressing again restores what was not moved by hand."""
+    def _set_background(self, percent):   # v22ze-332
+        """The background slider: the singing track to full volume, the others held at `percent` of their own level.
+        100 puts everything back, except a slider that was moved by hand in between, which stays where it was put."""
         song = self.song
         playing = [t for t in song.tracks if t.notes]
-        if voice_forward_on(song):
-            for t in song.tracks:
-                saved = getattr(t, "volume_before_forward", None)
+        if not any(getattr(t, "lyric_voice", False) for t in playing):
+            return
+        percent = max(0, min(100, int(percent)))
+        if percent == background_percent(song):
+            return
+        for t in playing:
+            saved = getattr(t, "volume_before_forward", None)
+            by_hand = bool(saved) and t.volume != saved[1]
+            if percent >= 100:
+                if saved and not by_hand:
+                    t.volume = saved[0]
                 if saved:
-                    if t.volume == saved[1]:
-                        t.volume = saved[0]
                     del t.volume_before_forward
-        else:
-            if not any(getattr(t, "lyric_voice", False) for t in playing):
-                messagebox.showinfo("Bring out the voice", "No singing track was found in this piece. It is found "
-                                    "when you open a file with lyrics.", parent=self.root)
-                return
-            for t in playing:
-                new = 127 if getattr(t, "lyric_voice", False) else int(round(t.volume * VOICE_FORWARD_OTHERS))
-                t.volume_before_forward = (t.volume, new)
-                t.volume = new
+                continue
+            if getattr(t, "lyric_voice", False):
+                new = t.volume if by_hand else 127
+                base = saved[0] if saved else t.volume
+            else:
+                base = t.volume if (by_hand or not saved) else saved[0]
+                new = background_level(base, percent)
+            t.volume_before_forward = (base, new)
+            t.volume = new
+        song.background_pct = percent
         song.modified = True
         for t in playing:
             self.transport.set_level(t)
         try:
-            if self._mixer_pane is not None:
-                self._mixer_pane.refresh()
+            mv = getattr(self._mixer_pane, "content", None)
+            if mv is not None and hasattr(mv, "sync_levels"):
+                mv.sync_levels()
         except Exception as e:
-            print("[Mixer] could not refresh:", e)
+            print("[Mixer] could not move sliders:", e)
 
     def _open_lyrics_view(self):   # v22ze-329
         self.root.focus_set()   # dismiss any open menu

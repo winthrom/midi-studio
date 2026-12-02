@@ -495,4 +495,6 @@ def chase_controls(controls, tick):
     return {kind: value for t, kind, value in controls if t < tick}
 
 
-VOICE_FORWARD_OTHERS = 0.6        # "Bring out the voice": the other tracks' share of their level (maintainer's judgment)
+def background_level(base, percent):   # v22ze-332
+    """A background track's level when the background is held at `percent` of its own level."""
+    return max(0, min(127, int(round(base * percent / 100.0))))

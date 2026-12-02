@@ -297,6 +297,10 @@ Levels (v22ze-331): `Track.volume` = the loudest level; `theory.volume_reference
 events, so playback and `to_mid` scale each controller 7 by volume/reference. `Transport._control_timeline`
 chases and sends 7, 11, pitch bend and bend range (RPN 0,0); `_reset_controls` puts 11, bend and range back.
 Not played: pan, reverb, chorus, modulation, mid-song instrument changes (also lost on save, open).
+Background slider (v22ze-332): `MidisoftStudio._set_background(percent)` keeps `(level before, level now)` in
+`Track.volume_before_forward`; a track whose volume differs from `level now` was moved by hand and is rebased.
+`gui.background_percent(song)` reads `song.background_pct` (not saved).  The Mixer pane moves its sliders with
+`sync_levels` and never rebuilds while one is in use.
 The singing line (v22ze-330): `theory.find_voice_track` picks the track whose note starts match the syllables
 (name hints help; maintainer's judgment); `_voice_first` moves it to `song.tracks[0]` on load, sets
 `lyric_voice` and one staff. The reorder is real (saved with the file) because render order must equal track
