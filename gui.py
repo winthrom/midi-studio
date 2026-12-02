@@ -18152,7 +18152,11 @@ def _marks_of(tr, staff):   # v22ze-325
 
 def _track_is_grand(tr):   # v22ze-324
     mode = getattr(tr, "staff_mode", "auto")
-    return mode == "grand" or (mode != "single" and tr.program in _KEYBOARD_PROGRAMS)
+    if mode == "grand":
+        return True
+    # v22ze-333: the drum channel and the singing line are never taken for a keyboard (drums often carry sound 0)
+    return (mode != "single" and tr.program in _KEYBOARD_PROGRAMS and getattr(tr, "channel", 0) != 9
+            and not getattr(tr, "lyric_voice", False))
 
 
 def _track_clef(tr, notes=None):   # v22ze-324
@@ -18169,8 +18173,7 @@ def _track_clef(tr, notes=None):   # v22ze-324
 
 def _is_one_keyboard_track(song):   # v22ze-293
     for t in song.tracks:
-        mode = getattr(t, "staff_mode", "auto")
-        if t.notes and (mode == "grand" or (mode != "single" and t.program in _KEYBOARD_PROGRAMS)):
+        if t.notes and _track_is_grand(t):   # v22ze-333
             return _hand_tracks(song) == (None, None)
     return False
 
@@ -18209,7 +18212,8 @@ def _hand_tracks(song):   # v22ze-206
         if not a.notes or not b.notes:
             continue
         if (_hint(a.name or "") == "R" and _hint(b.name or "") == "L") or \
-                (a.program in piano and b.program in piano):
+                (a.program in piano and b.program in piano
+                 and getattr(a, "channel", 0) != 9 and getattr(b, "channel", 0) != 9):   # v22ze-333
             return i, i + 1
     return None, None
 

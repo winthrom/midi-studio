@@ -301,6 +301,8 @@ Background slider (v22ze-332): `MidisoftStudio._set_background(percent)` keeps `
 `Track.volume_before_forward`; a track whose volume differs from `level now` was moved by hand and is rebased.
 `gui.background_percent(song)` reads `song.background_pct` (not saved).  The Mixer pane moves its sliders with
 `sync_levels` and never rebuilds while one is in use.
+Caution light (v22ze-333): `_track_is_grand` (also used by `_is_one_keyboard_track`) skips channel 9 and the
+singing line; a track the person set to Grand is still grand.  Same rule as `keyboard_choices`.
 The singing line (v22ze-330): `theory.find_voice_track` picks the track whose note starts match the syllables
 (name hints help; maintainer's judgment); `_voice_first` moves it to `song.tracks[0]` on load, sets
 `lyric_voice` and one staff. The reorder is real (saved with the file) because render order must equal track
