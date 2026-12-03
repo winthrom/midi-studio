@@ -207,6 +207,10 @@ The maintainer's patch routine (one small script per change):
 **User Guide.** Source is `docs/USER_GUIDE.md`; `docs/dev/build_user_guide.py` makes the PDF (needs pandoc and
 Playwright). `_where_dialog` in `gui.py` and the guide's Index point at guide headings by anchor. **If you
 rename a heading, update `_where_dialog` and the Index, or "Where do I find..." will open the wrong page.**
+`tests/test_guide_anchors.py` checks this, and checks that the guide keeps its big sections. Build 329 once replaced
+the whole guide with an old copy and nobody noticed for nine builds: before a patch writes `docs/USER_GUIDE.md`,
+start from the guide in the repository (`git show HEAD:docs/USER_GUIDE.md`), never from a copy kept somewhere else,
+and after it, compare line counts (`git diff --stat`). Rebuild the PDF with `docs/dev/build_user_guide.py`.
 
 ## 11. Adding a feature: checklist
 
@@ -312,6 +316,12 @@ none at tick 0, and sorts a program change before a note at the same tick.  `Tra
 in force at the start and each later change; `_reset_programs` restores the opening one after playback.
 `_set_track_program` (Mixer) drops all changes.  Tools that build new tracks from one (hand split, merge) still keep
 only the opening instrument -- known.
+Editing lyrics (v22ze-337): `LyricsEditor` (window) -> `theory.parse_lyric_text` / `fit_lyrics` (text -> syllables on the
+chosen track's `track_onsets`) -> `gui._apply_lyrics` (drops the old word events from every track and the conductor
+events, writes new `lyrics` events as `_orphan_events` in UTF-8 carried as Latin-1 text, sets `lyric_voice` on the
+chosen track) -> `LyricsAction` on the undo stack (`_lyrics_snapshot` / `_lyrics_restore`).  A karaoke file's words
+(text events) are only removed from the track the words were read from; the new words are `lyrics` events, which win
+on reading.  `lyric_text_for_notes` is the inverse of parse + fit (holds show as `_`).
 The singing line (v22ze-330): `theory.find_voice_track` picks the track whose note starts match the syllables
 (name hints help; maintainer's judgment); `_voice_first` moves it to `song.tracks[0]` on load, sets
 `lyric_voice` and one staff. The reorder is real (saved with the file) because render order must equal track

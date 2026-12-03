@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.0
+subtitle: For MIDI Studio 0.4.2-dev v338
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -24,6 +24,7 @@ Click a line to jump to it.
 - [5. Four ways of looking at the music](#four-ways-of-looking-at-the-music)
     - [Buttons at the top of the Score](#buttons-at-the-top-of-the-score)
     - [The editing tabs](#the-editing-tabs)
+    - [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - [6. Setting the speed, time, key and title](#setting-the-speed-time-key-and-title)
     - [BPM, tempo change and listening speed](#bpm-tempo-change-and-listening-speed)
     - [When the measures are the wrong length](#when-the-measures-are-the-wrong-length)
@@ -39,6 +40,7 @@ Click a line to jump to it.
     - [Compare with Original](#compare-with-original)
 - [8. Playing: hands, fingers and marks](#playing-hands-fingers-and-marks)
     - [Easy to Play (hand over hand)](#easy-to-play-hand-over-hand)
+    - [Octave Lines (two hands)](#octave-lines-two-hands)
     - [Fingering Numbers](#fingering-numbers)
     - [Suggest Marks](#suggest-marks)
     - [Marks on notes](#marks-on-notes)
@@ -49,12 +51,13 @@ Click a line to jump to it.
 - [12. Names, trademarks and what has been tested](#names-trademarks-and-what-has-been-tested)
 - [Words used in this guide](#words-used-in-this-guide)
 - [Index](#index)
+- [Afterword: About MIDI files](#afterword-about-midi-files)
 
 # 1. What this program does
 
 A **Musical Instrument Digital Interface (MIDI) file** (ending in `.mid`) is not a recording. It is a list of instructions: "play this note, this loud, starting now, for this long." Most music players can play one. MIDI Studio reads that list and **draws it as sheet music**. You can then play it, watch a red line move across the score, zoom in, change the tempo, mute instruments, tidy the score, and print it.
 
-You do not need to read music to use the program, but it helps. Words you may not know are explained in the [word list](#words-used-in-this-guide) at the end.
+You do not need to read music to use the program, but it helps. Words you may not know are explained in the [word list](#words-used-in-this-guide) at the end. For what a MIDI file is and is not, and why a MIDI file never holds a finished score, read the [Afterword: About MIDI files](#afterword-about-midi-files).
 
 **Three rules to remember**
 
@@ -139,10 +142,12 @@ That is all you need to listen. Everything else in this guide is optional.
 
 ## The menus
 
+Most windows that ask you to choose something have a **Help** button (or press **F1**). It opens this guide at the section for that window, in your web browser. The window then tells you where it opened, because the browser can open behind MIDI Studio.
+
 **File**
 
-- **New**, **Open…**, **Close Piece**: start fresh, open a file, or close the current one. Closing a piece also closes the correction windows that belonged to it.
-- **Save**, **Save As…**: write the music to a MIDI file. **Save As…** suggests a new name ending in **-edited**, so your original keeps its own name. If you choose **Save** on a file you opened from disk, the program asks first: **Yes** = Save As (keeps the original safe), **No** = replace the original, **Cancel** = do nothing. Every saved file carries a small note, "Saved by MIDI Studio (version); sound as recorded", so you can tell it from an unedited file. If some notes were lengthened in the score only (for example by **Remove Short Rests**), the program asks whether to save the file **to match the score** or keep the **sound exactly as recorded** (the usual choice). Choosing "as recorded" means that if you reopen the file later, those score-only tidy-ups are not remembered; run them again.
+- **New**, **Open…**, **Close Piece**: start fresh, open a file, or close the current one. Closing a piece also closes the correction windows that belonged to it. **Open…** looks at the file before it reads it, and says in one plain sentence if it will not open it: nothing chosen, a file that cannot be found or read, a folder instead of a file, an empty file, a name with odd control characters or a very long name, or a file too big for this computer. The size limit is the smaller of 50 megabytes and a sixtieth of the free memory (never under 1 megabyte), because a piece in memory takes about twenty times the size of its file. **If a file is refused, the piece that is open stays open.**
+- **Save**, **Save As…**: write the music to a MIDI file. **Save As…** suggests a new name ending in **-edited**, so your original keeps its own name. If you choose **Save** on a file you opened from disk, the program asks first: **Yes** = Save As (keeps the original safe), **No** = replace the original, **Cancel** = do nothing. Every saved file carries a small note, "Saved by MIDI Studio (version); sound as recorded", so you can tell it from an unedited file. If some notes were lengthened in the score only (for example by **Remove Short Rests**), the program asks whether to save the file **to match the score** or keep the **sound exactly as recorded** (the usual choice). Choosing "as recorded" means that if you reopen the file later, those score-only tidy-ups are not remembered; run them again. **Saving is safe:** every save and export (MIDI, MusicXML, LilyPond, Open in MuseScore) is written to a temporary file next to the real one and then put in place in one step, so a full disk or a crash leaves your old file as it was. The name is checked first, and an empty result is refused.
 - **Export ▸**: **MusicXML** (a format that notation programs such as MuseScore can open; for **Braille** music, see the note after this list), **Open in MuseScore (via MIDI)…** (if you have MuseScore installed), and **LilyPond (.ly)…**.
 - **Print Score (via LilyPond)…**: for printing a high-quality score (section 9).
 
@@ -175,6 +180,7 @@ That is all you need to listen. Everything else in this guide is optional.
 **Playing**: tools that make the music easier to play and read (section 8). Their results are suggestions.
 
 - **Easy to Play (hand over hand)…**: find places where the melody and a held figure are in the wrong hands.
+- **Octave Lines (two hands)…**: find fast runs of octave chords that two hands would play more easily.
 - **Fingering Numbers…**: show suggested fingers on the score. Off until you turn them on.
 - **Suggest Marks…**: suggest staccato and accent marks from how the music was played.
 - **Soft Notes…**: find notes played so softly they are probably accidents.
@@ -188,19 +194,14 @@ That is all you need to listen. Everything else in this guide is optional.
 
 **View**
 
-- **Score View** (Ctrl+1), **Piano Roll** (Ctrl+2), **MIDI List** (Ctrl+3) and **Mixer**.
-- **Lyrics (karaoke)**: the words of a file that has them, in large text, with the line being sung and the next one. The syllable being sung is orange and underlined; the ones already sung are light blue. Choose **Small**, **Large** or **Huge** text; the choice is remembered, and a line too wide for the window is drawn smaller. Space plays or stops, Home rewinds, and Left and Right move one measure. A very long line of words is shown as two or more lines. A syllable stays lit until the next one starts, also through a break with no singing. The window shows words; it does not sing them.
-- **Instrument changes inside a piece**: when a file changes a track's instrument partway (a voice that turns into an ocarina and back, a drum track that switches kit), the program now keeps every change, plays them at the right moment (also when you start playing in the middle) and writes them back on Save. The Mixer shows the opening instrument. Choosing an instrument there replaces all the changes in that track, after asking.
-- **Background** (a slider in the Mixer and in the Lyrics window, for a file with a singing track): 100% is the normal balance. Lower it and the singing track goes to full volume while every other track is held at that share of its own level, so you choose how far the music steps back. Put it back to 100% to restore the levels; a track slider you moved in between stays where you put it. It works while the music plays. Saving keeps the levels you hear.
-- **Volume**: a Mixer slider works while the music plays and is saved with the file. It sets the track's loudest level. Playback also follows the volume changes, expression and pitch bends stored in the file, within that level.
-- **The singing line**: when you open a file with lyrics, the track whose notes go with the words is moved to the top, directly under the words in the score, and gets one staff. Saving the file keeps that order. If no track clearly fits the words, the order is not changed.
-- **Words in print and MusicXML**: the words are printed under the singing line, and **Save as MusicXML** puts them in the file too. Each syllable goes under the note that starts where the syllable starts; a word of several syllables gets hyphens; a note with no syllable of its own (a held or repeated note) is left blank. A syllable that matches no note is left out, and if fewer than six in ten find a note nothing is printed (the words probably belong to another track). The words need the singing line (see above): if the program could not tell which track sings, nothing is printed.
+- **Score View** (Ctrl+1), **Piano Roll** (Ctrl+2), **Piano Roll (vertical)**, **MIDI List** (Ctrl+3) and **Mixer**.
+- **Lyrics (karaoke)** and **Edit lyrics...**: the words of a piece, shown large while it plays, and a box to type or change them. See [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line).
 - **Listening speed ▸**: 50%, 60%, 70%, 80%, 90% or 100% (as written), or **Other speed…** to type any value in Score Settings. It changes only what you hear (section 6).
 
 **Setup**
 
 - **MIDI I/O Info**: shows (I/O means Input/Output) what the program found for sound output and for a connected keyboard.
-- **MIDI Output Device…**: choose which "synthesizer" makes the sound, and its volume (section 10).
+- **MIDI Output Device…**: choose which "synthesizer" makes the sound, and its volume (section 10). If TiMidity is installed on your computer but not running, the list also offers **TiMidity (start it now)**; choose it and the program starts TiMidity and switches to it.
 
 **Help**
 
@@ -214,14 +215,17 @@ When a repair window or a question box opens, it always appears on top of the wi
 
 ## The track list
 
-The list of instruments is a panel that can be **docked** (fixed in the main window) or **floated** (pulled out into its own window). **Right-click an instrument** for a menu: open it in Score, Roll or List; **Rename**; **Delete**; **Mute/Unmute** (silence it); **Solo/Unsolo** (hear only this one); **Arm for Record**.
+The list of instruments is a panel that can be **docked** (fixed in the main window) or **floated** (pulled out into its own window). **Right-click an instrument** for a menu: open it in Score, Roll or List; **Rename**; **Delete**; **Mute/Unmute** (silence it); **Solo/Unsolo** (hear only this one); **Arm for Record**; **Clef** (see below).
+
+**Clef.** A single-line instrument (violin, bass, voice…) is drawn on one staff. **Clef ▸ Auto** chooses treble or bass from the notes (bass when the middle note is below the E under middle C). **Treble** or **Bass** forces that clef for the whole piece, in the Score, in print and in the LilyPond and MusicXML files. A piano-type instrument already has both clefs, so the choice is greyed out. The choice is kept only while the program is open; it is not written into the MIDI file.
 
 # 5. Four ways of looking at the music
 
 - **Score (♫)**: ordinary sheet music, one staff per instrument. A two-handed keyboard instrument (piano, organ, accordion…) gets two staffs joined together (right hand on top, left hand below). This is the view most people use.
-- **Piano Roll (♬)**: each note is a bar. Higher notes are higher on the screen; longer notes are longer bars. Easy to see exactly when each note starts and stops.
+- **Piano Roll (♬)**: each note is a bar; longer notes are longer bars. The keyboard is at the left, as if you sat facing it: low notes at the top, high notes at the bottom. The music comes in from the right and slides left onto the keys, and each key lights up as its note arrives. Right hand is orange and left hand is blue. It shows every instrument that is not muted (or only the soloed ones) and is for looking only. Scroll with the mouse wheel, the Left and Right keys or Page Up and Page Down.
+- **Piano Roll, vertical** (View menu): the keyboard is at the bottom, low notes at the left and high notes at the right. Time runs up the screen and the notes fall toward the keyboard while the music plays; the key lights up as each note arrives. Right hand is orange and left hand is blue; other instruments have their own colours. It shows every instrument that is not muted (or only the soloed ones). It is for looking only: nothing you do in this window changes the music. Scroll with the mouse wheel, the Up and Down keys or Page Up and Page Down; Zoom + and - change how much time fits on the screen.
 - **MIDI List (📋)**: a plain table of every note in the file, with its measure. For checking details.
-- **Mixer (🎚)**: a volume control, a Mute and a Solo for each instrument, and a place to choose its instrument sound. If there are more instruments than fit, use the scroll bars at the bottom and right of the Mixer to reach them all (including the drums).
+- **Mixer (🎚)**: a volume control, a Mute and a Solo for each instrument, and a place to choose its instrument sound. If there are more instruments than fit, use the scroll bars at the bottom and right of the Mixer to reach them all (including the drums). The volume sliders work while the music plays and are saved with the file. A slider sets the track's loudest level; playback also follows the volume changes, expression and pitch bends stored in the file, within that level. A file with a singing track also gets a **Background** slider (see [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)). If a file changes a track's instrument partway, the Mixer shows the opening instrument; see **Instrument changes inside a piece** in the same section.
 
 ## Buttons at the top of the Score
 
@@ -250,9 +254,26 @@ Under the buttons there is a row of tabs. When you open a piece, the editing tab
 - **Articulation**: pick a mark such as staccato (short and detached), tenuto or portato. Applying the same mark again to the same notes takes it off. The marks are explained in section 8 (**Marks on notes**).
 - **Measures**: right-click any measure for **Insert**, **Delete** or **Cut**.
 - **Move**: moves the selected notes earlier or later by a step you choose (from a 32nd note up to a whole note). Choose whether to move **these notes only**, **these and the rest of this staff**, or **these and the rest of every staff**. A rest is just the gap between notes, so the rests around the moved notes grow or shrink to match. Moving earlier stops at the previous note. **Remove Rest…** works on a rest you have selected (click it): it can **lengthen the note before it**, **close the gap in this staff** (the later notes move earlier), or **close the gap in every staff**. These really change the music, one **Undo** step each.
+- **Clef**: change a clef inside the piece. **1.** Click a clef mark on the staff (the one at the start of the line or one in the middle; it gets a blue outline). **2.** Choose **Treble** or **Bass**. **3.** Press **Apply**. The new clef holds from that bar to the next place the clef changed, and the notes in those bars are redrawn in it; their pitch and sound do not change. A clef mark that then repeats the clef before it disappears, so choosing the clef that was already in force removes a pointless mark. **Back to automatic** gives those bars back to the program's own rules. Your clefs are used in the Score, Print, PDF, LilyPond and MusicXML. One **Undo** step each. They are kept only while the program is open; they are not written into the MIDI file.
+- **Octave**: show high or low notes with an 8va, 8vb, 15ma or 15mb mark instead of many ledger lines. **1.** Select the notes (drag a box, or click an 8va bracket the program drew, which selects the notes under it). **2.** Choose **8va** (notes are written an octave lower than they sound, bracket above), **8vb** (written an octave higher, bracket below), **15ma**, **15mb**, or **None** (no mark: it removes a bracket and stops the program adding one there). **3.** Press **Apply**. The mark covers every note of that staff from the first to the last note you selected. The sound never changes. In print and in the LilyPond and MusicXML files a mark covers whole bars. One **Undo** step each, and the marks are kept only while the program is open.
+- **Boxing a clef or bracket**: a box dragged around a clef mark or an 8va bracket, with no notes inside it, picks that mark.
+- **Arrow keys**: select notes, then press **Up** or **Down** to move them a half step, or **Ctrl+Up** / **Ctrl+Down** for an octave. Each press can be undone with **Edit ▸ Undo**. The notes are sounded (if *hear notes* is on). Nothing moves if a note would go off the keyboard. Clicking the score first gives it the keyboard.
 - **Select**: **Delete Selected** removes the selected notes. **Clear Selection** un-selects. **Move to Upper Staff** and **Move to Lower Staff** move them to the other hand's staff.
 
 **Wrong staff?** Select the notes, right-click, and choose **Move … selected note(s) to upper staff** or **to lower staff**. Only the staff changes; the sound does not.
+
+## Words (lyrics) and the singing line
+
+Some MIDI files carry words (lyric events, or a karaoke `.kar` file). The program reads them when you open the file. This section covers the words, the singing track, the Mixer's **Background** slider, and instrument changes inside a piece.
+
+- **Reading the words.** The Score shows them on a line above the staves, each syllable at its time, with a hyphen joining the syllables of a word; if two syllables would overlap, one goes on a second line. Saving keeps every lyric event. The program reads the first 20,000 lyric events and 200 characters of each (the file itself keeps all of them, and the status line says when something was left out). The text encoding (UTF-8, Windows-1252 or Shift-JIS) is recognised from the bytes, so a rare file may show odd letters; the notes are never affected.
+- **Lyrics (karaoke)**: the words of a file that has them, in large text, with the line being sung and the next one. The syllable being sung is orange and underlined; the ones already sung are light blue. Choose **Small**, **Large** or **Huge** text; the choice is remembered, and a line too wide for the window is drawn smaller. Space plays or stops, Home rewinds, and Left and Right move one measure. A very long line of words is shown as two or more lines. A syllable stays lit until the next one starts, also through a break with no singing. The window shows words; it does not sing them.
+- **The singing line**: when you open a file with lyrics, the track whose notes go with the words is moved to the top, directly under the words in the score, and gets one staff. Saving the file keeps that order. If no track clearly fits the words, the order is not changed.
+- **Background** (a slider in the Mixer and in the Lyrics window, for a file with a singing track): 100% is the normal balance. Lower it and the singing track goes to full volume while every other track is held at that share of its own level, so you choose how far the music steps back. Put it back to 100% to restore the levels; a track slider you moved in between stays where you put it. It works while the music plays. Saving keeps the levels you hear.
+- **Edit lyrics** (**View ▸ Edit lyrics...**, or **Edit words...** in the Lyrics window): a box holding the words laid out note by note, for the track you choose (the singing track is chosen for you). Paste or type new words and press **Apply**: they are fitted onto the notes, one syllable per note, and saved with the file. A space separates words; a hyphen splits a word into syllables (*ev-ery-bod-y*); a lone **_** is a note that holds the syllable before it; a new line starts a new line of words; write **\\-** for a real hyphen. The line under the box says how many syllables sit on how many notes, and warns when some have no note. **Edit ▸ Undo** takes the change back. A piece with no words can be given some the same way.
+- **Words in print and MusicXML**: the words are printed under the singing line, and **Save as MusicXML** puts them in the file too. Each syllable goes under the note that starts where the syllable starts; a word of several syllables gets hyphens; a note with no syllable of its own (a held or repeated note) is left blank. A syllable that matches no note is left out, and if fewer than six in ten find a note nothing is printed (the words probably belong to another track). The words need the singing line (see above): if the program could not tell which track sings, nothing is printed.
+- **Instrument changes inside a piece**: when a file changes a track's instrument partway (a voice that turns into an ocarina and back, a drum track that switches kit), the program now keeps every change, plays them at the right moment (also when you start playing in the middle) and writes them back on Save. The Mixer shows the opening instrument. Choosing an instrument there replaces all the changes in that track, after asking.
+- **Limits.** The program does not sing the words; it only shows them. Tools that make new tracks out of one (Separate Hands, Combine Tracks) keep only a track's opening instrument. Pan, reverb, chorus and modulation stored in a file are not played yet.
 
 # 6. Setting the speed, time, key and title
 
@@ -318,6 +339,8 @@ Press **Run**. When it is done, the program shows the same report as **Compare w
 
 **Fix File ▸ Separate Hands…** sorts the notes into a **right-hand staff** and a **left-hand staff**, the way a printed piano score looks. It works for any two-handed keyboard-style instrument: one hand plays the higher notes, the other the lower. A file that is already on two tracks (right hand and left hand) is recognised without this step.
 
+- **Which instrument.** It sorts keyboard instruments only: pianos, harpsichord, clavinet, celesta, organs and accordion. A file with none of these (a violin concerto, say) gets the message "This file has no keyboard instrument" and nothing is changed. If the file holds exactly one keyboard instrument, that one is sorted without a question. If it holds several, a list shows each one with its number of notes, its range and its track numbers. The likely keyboard is marked and preselected, and nothing is split until you press **Continue**. Check what the list says: a clavinet, for example, counts as a keyboard even in a funk file where it plays single notes.
+- **Help.** Every Separate Hands and Fix Chords window has a **Help** button (or press **F1**) that opens this guide at the right section.
 - It asks two questions about the player's hand:
     - **Widest stretch of one hand**, in semitones (a semitone is the distance between neighbouring piano keys; 12 is one octave). The standard value is **12**. It can be raised for large hands (up to 30) or lowered for small hands such as a child's (down to 6).
     - **Most notes one hand plays at once.** The standard value is **5**, one per finger. It cannot go above 5. Lower it if a hand is injured, for example to 4, or to 1 for one finger.
@@ -325,6 +348,7 @@ Press **Run**. When it is done, the program shows the same report as **Compare w
 - **Chords of more than five notes, or too wide.** No hand has six fingers. When the split is finished, the program tells you how many measures hold chords one hand of that size cannot play, and **asks whether to open Fix Chords**.
 - **It does not change how the music sounds.** Every note keeps its original start, length and loudness. Pedal markings are kept. Other instruments in the file, such as drums and bass, are left exactly as they were. Only the piano part is split.
 - If the file is already on two staffs, the program asks before splitting it again.
+- **A file that is one track** is drawn on two staves split at middle C, but that is only the picture: the notes are still in one track. While the file is like that, a red **Caution** button shows on the Score toolbar. Press it for this message: "This file is one track, drawn visually on two staves separated at middle C. Run Fix File > Separate Hands to split it into two tracks properly." Fix Chords, Easy to Play, Octave Lines and Move to staff give the same message. The real split can differ from the middle-C picture, because it follows the hands. The drum track and the singing line are not counted when the program decides whether a file is one keyboard track, so a piece with a melody, drums and one other instrument does not show Caution by mistake.
 - To go back, use **Edit ▸ Undo**.
 - **Check the result.** The split is worked out from the notes alone and can put a note in the wrong hand, or give one hand a passage it cannot play. Check it by ear and eye with an expert such as a music teacher or performer.
 
@@ -413,7 +437,7 @@ It works on a score opened from a MIDI file. A new, empty score has nothing to c
 
 The **Playing** menu holds tools that help a person play or read the music. Like the **Fix File** tools, they change the written score only: the sound stays as recorded and **Edit ▸ Undo** takes each one back (except where noted).
 
-**Please read: these are suggestions, and they can be wrong.** Hands, fingers and marks are worked out from the notes alone. They can produce impossible results: hands or fingers that cannot be played. Check them by ear and eye with an expert such as a music teacher or performer. In the program's own tests the weakest places were very fast passages (the same finger given to two different keys struck almost together) and some left-hand scales. The tools are being improved.
+**Please read: these are suggestions, and they can be wrong.** Hands, fingers and marks are worked out from the notes alone. They can produce impossible results: hands or fingers that cannot be played. Check them by ear and eye with an expert such as a music teacher or performer. In the program's own tests the weakest places were left-hand scales over two octaves, and music where the hands cross or a melody lies low on the keyboard. The tools are being improved.
 
 ## Easy to Play (hand over hand)
 
@@ -423,6 +447,18 @@ The **Playing** menu holds tools that help a person play or read the music. Like
 - Nothing changes until you press **Apply selected** or **Apply all**.
 - **Edit ▸ Undo** takes it back.
 - It needs the music in two hand parts. If the file is not split, the program tells you to run **Separate Hands** first. It then asks the same two hand questions as Separate Hands (widest stretch, most notes at once).
+
+## Octave Lines (two hands)
+
+**Playing ▸ Octave Lines (two hands)…** finds fast runs of octave chords in one hand. A run is four or more octave pairs in a row, about five or more a second, with the other hand free. A sequenced file holds only the chords, but composers often write such a line as two voices, one for each hand (Chopin's Revolutionary Etude does this), and two single lines are far easier to play than a fast run of octave chords in one hand.
+
+- Each line gives the measures, the number of pairs, the speed, and which hand has them now.
+- **Apply selected** or **Apply all** gives the upper note of each pair to the right hand and the lower note to the left hand.
+- Only the staff changes; the sound is exactly as recorded. Nothing changes until you press Apply, and **Edit ▸ Undo** takes it back.
+- It is a suggestion. Some octave runs are meant for one hand (virtuoso octave passages, for example), so apply it only where you want it.
+- It needs the music in two hand parts. If the file is not split, the program tells you to run **Separate Hands** first.
+- The lines it finds start selected. To choose your own stretch, select notes on the Score and press **Look again**: the window then offers the octave pairs in your selection, at any speed and any length, even where the other hand is busy. Clear the selection and press Look again to go back to the whole piece.
+- Fingering Numbers does not number an octave pair: it is always the thumb and the little finger.
 
 ## Fingering Numbers
 
@@ -436,7 +472,8 @@ Things to know:
 
 - **It starts Off for every file you open.** The setting is not saved in the file.
 - **It cannot be edited note by note.** It is on or off, nothing else.
-- **It is a suggestion from the notes alone,** not a teacher's fingering. It follows common rules: the thumb passes under the fingers going away from it, and the fingers cross over the thumb coming back, mirrored for the left hand.
+- **It is a suggestion from the notes alone,** not a teacher's fingering. It follows common rules: the thumb passes under the fingers going away from it, and the fingers cross over the thumb coming back, mirrored for the left hand. The thumb passes under finger 3 in preference to finger 4, and two different keys played close together are not given the same finger.
+- **How it is worked out.** The program looks for the easiest fingering of the whole passage, not note by note, using the published cost rules of Parncutt, Sloboda, Clarke, Raekallio and Desain ("An ergonomic model of keyboard fingering for melodic fragments", Music Perception 14, 1997), plus the usual textbook fingerings for scales and chords. It was checked against the 24 major and minor scales, and compared with pianists' fingerings in the PIG data set (Nakamura, Saito and Yoshii, "Statistical Learning and Estimation of Piano Fingering", Information Sciences 517, 2020), used with the authors' permission for evaluation only. That data is not part of this program.
 - **The numbers also appear in the printed score and in the MusicXML export** (section 9), following your setting. Nothing changes in the music, and nothing is saved in the MIDI file.
 - **It needs two hands.** If the file is one track with both hands, the program offers to run **Separate Hands** first. If there are several tracks, it asks you to use **Tracks ▸ Combine Tracks**, then **Separate Hands**.
 - **Check it** by ear and eye with an expert such as a music teacher or performer, as described at the top of this section.
@@ -509,6 +546,10 @@ The program also looks in your home folder, Downloads, and Program Files, so a L
 
 **Printing says LilyPond was not found.** Use the window that appears (section 9).
 
+**Open says it cannot open my file.** Read the sentence it shows: it names the reason (not found, a folder, empty, a strange name, or too big for this computer). A file over the size limit (see **File ▸ Open…**) is refused so the computer does not run out of memory; close other programs and try again, or open a smaller file. Your open piece is not closed when a file is refused.
+
+**Save says it cannot write the file.** The sentence names the reason (a folder that does not exist or cannot be written, a name with odd characters). Your old file has not been touched. Choose another folder or name.
+
 **The program will not start on Windows.** Make sure you extracted the whole zip (**Extract All**), or use the installer instead.
 
 **The red line ran off the screen.** Press **⏹ Stop**, then **⏮**, then Play again. If it keeps happening, please tell me exactly what you did just before.
@@ -521,6 +562,8 @@ The program also looks in your home folder, Downloads, and Program Files, so a L
 
 **Anything else.** Use **Help ▸ Send a Problem Report…** (section 11), or email me at **winthrom@hotmail.com**. Please say which computer you use (Windows 10, Windows 11, a Mac, or the name of your Linux), what you clicked, and what you saw. A photo of the screen helps.
 
+**Lyrics.** If a MIDI file holds words (lyric events, or a karaoke `.kar` file), the track list shows a **Lyrics** row above the instruments. It is not a track: Delete, Rename, Mute and Solo do nothing to it. Everything about words is in [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line).
+
 # 11. Telling me about a problem
 
 **The Tester Log.** While you use the program it keeps a short diary of what it did: which menu items you used, how many notes and measures the piece had before and after each correction tool, and any error message. It is stored **only on your computer**, in a folder called `.midistudio_logs` in your home folder, one file for each time you used the program; the last 20 are kept. It does not record the music itself, and file names are kept without their folders. **The program never sends it anywhere.**
@@ -531,10 +574,11 @@ It is on by default. To turn it off or look at it, use **Help ▸ Tester Log ▸
 
 1. Type what went wrong and what you expected.
 2. Tick **Also include the piece that is open** only if you are happy to share the music. Otherwise leave it unticked.
-3. Click **Create the report**. The zip appears on your Desktop (or in your home folder). The window shows where.
-4. Email that zip to the person who gave you MIDI Studio, or to **winthrom@hotmail.com**.
+3. Look at the list in the window. It is **exactly** the files that go into the zip, with their sizes. Select a line and press **View the selected file** to read it first.
+4. Click **Create the report**. The zip appears on your Desktop (or in your home folder) with the date and time in its name; an earlier report is never overwritten. The window shows where.
+5. Email that zip to the person who gave you MIDI Studio, or to **winthrom@hotmail.com**.
 
-The zip holds your note, the recent logs, and basic details of your computer (the program version, the system, the screen size). A report like this is the most useful thing you can send: it shows exactly what happened, in order.
+The zip holds your note, the recent logs, and basic details of your computer (the program version, the system, the screen size). In the logs and the details, your home folder, your user name and your computer's name are replaced by `~` and `<name>`, and the names of your music files are replaced by `file-1.mid`, `file-2.mid` and so on. The program replaces the names it recognises, so read the logs in the window if you want to be sure. If you tick the box, the piece goes in twice: as it is now, and as you opened it (under the fixed name `piece-original.mid`). A MIDI file is your music, and the names inside it, such as track names, are not changed. The temporary copy the program makes is always deleted. Limits: a note up to 20,000 characters; each log is cut to its newest 2 MB; a piece over 10 MB is left out, and the window says so. A report like this is the most useful thing you can send: it shows exactly what happened, in order.
 
 # 12. Names, trademarks and what has been tested
 
@@ -543,6 +587,8 @@ MIDI Studio's code and this guide are free software under the GNU General Public
 Other product and company names mentioned in this project (MuseScore, MidiSoft Studio, Microsoft, Windows, Apple, macOS, Linux, LilyPond, FluidSynth and so on) belong to their owners. They are used only to say what the program may work with, and no endorsement or connection is implied.
 
 MIDI Studio is an independent work-alike. It contains no code from MidiSoft Studio.
+
+**Music, recordings and copyright.** MIDI Studio makes no claim over anything you record or create with it. The program is only a tool: its licence covers the program, not your files. The rights in a piece of music stay with whoever owns them, which may be the composer, or no one if the music is in the public domain. A performance you play and record is normally yours; if more than one person is involved, agree in writing who owns it. Playing a protected piece for yourself is private, but sharing a recording or a score of it needs the owner's permission. Modern editions and arrangements of old music can be protected even when the music itself is not. This note is general information, not legal advice.
 
 **Compatibility notes:** MIDI Studio's MusicXML export has been tested by opening the files in MuseScore. It has not yet been tested whether a MIDI file saved by MIDI Studio opens in MidiSoft Studio, and the program has not yet been tested on macOS.
 
@@ -589,10 +635,12 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 - Accent: [Marks on notes](#marks-on-notes)
 - Add Track / Delete Track: [The menus](#the-menus)
 - Arco: [Marks on notes](#marks-on-notes)
+- Arrow keys (move notes): [The editing tabs](#the-editing-tabs)
 - Auto-Correct Score: [Auto-Correct Score](#auto-correct-score)
 
 **B**
 
+- Background slider: [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - Barlines in the wrong place: [When the measures are the wrong length](#when-the-measures-are-the-wrong-length)
 - BPM (beats per minute): [BPM, tempo change and listening speed](#bpm-tempo-change-and-listening-speed)
 - Braille music: [The menus](#the-menus)
@@ -600,6 +648,7 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 **C**
 
 - Chords too wide for one hand: [Fix Chords](#fix-chords)
+- Clef, changing: [The editing tabs](#the-editing-tabs)
 - Combine Tracks: [The menus](#the-menus)
 - Compare with Original: [Compare with Original](#compare-with-original)
 - Composer: [Setting the speed, time, key and title](#setting-the-speed-time-key-and-title)
@@ -611,6 +660,7 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 **E**
 
 - Easy to Play (hand over hand): [Easy to Play (hand over hand)](#easy-to-play-hand-over-hand)
+- Edit lyrics: [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - Editing tabs: [The editing tabs](#the-editing-tabs)
 
 **F**
@@ -630,12 +680,18 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 - Hands, separating: [Separate Hands (piano, organ, accordion…)](#separate-hands-piano-organ-accordion)
 - Hear selected notes: [The menus](#the-menus)
 
+**I**
+
+- Instrument changes inside a piece: [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
+
 **K**
 
+- Karaoke: [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - Key signature: [Setting the speed, time, key and title](#setting-the-speed-time-key-and-title)
 
 **L**
 
+- Lyrics (words): [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - LilyPond: [Printing a score](#printing-a-score)
 - Lions Club and trademarks: [Names, trademarks and what has been tested](#names-trademarks-and-what-has-been-tested)
 - Listening speed: [BPM, tempo change and listening speed](#bpm-tempo-change-and-listening-speed)
@@ -653,6 +709,12 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 **N**
 
 - Names of other products: [Names, trademarks and what has been tested](#names-trademarks-and-what-has-been-tested)
+
+**O**
+
+- Octave marks (8va, 8vb, 15ma, 15mb): [The editing tabs](#the-editing-tabs)
+- Octave runs, two hands: [Octave Lines (two hands)](#octave-lines-two-hands)
+- Open, file refused or too big: [The menus](#the-menus)
 
 **P**
 
@@ -675,8 +737,10 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 **S**
 
 - Save As: [The menus](#the-menus)
+- Saving safely: [The menus](#the-menus)
 - Score Settings: [Setting the speed, time, key and title](#setting-the-speed-time-key-and-title)
 - Short rests (show or hide): [Buttons at the top of the Score](#buttons-at-the-top-of-the-score)
+- Singing line: [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - Soft Notes: [Soft Notes](#soft-notes)
 - Staccato: [Marks on notes](#marks-on-notes)
 - Suggest Marks: [Suggest Marks](#suggest-marks)
@@ -695,13 +759,52 @@ Topics in alphabetical order. The same list is searched by **Help ▸ Where do I
 - Uninstall: [Removing the program](#removing-the-program)
 - Updates (Check for Updates): [The menus](#the-menus)
 
+**V**
+
+- Volume (Mixer): [Four ways of looking at the music](#four-ways-of-looking-at-the-music)
+
 **W**
 
+- Words (lyrics): [Words (lyrics) and the singing line](#words-lyrics-and-the-singing-line)
 - Windows warning (protected your PC): [Windows 10 or 11 (64-bit)](#windows-10-or-11-64-bit)
 
 **Z**
 
 - Zoom and Fit Width: [Buttons at the top of the Score](#buttons-at-the-top-of-the-score)
+
+# Afterword: About MIDI files
+
+## What is MIDI?
+
+A Musical Instrument Digital Interface (MIDI) file, ending in `.mid`, is not a recording. It is a list of instructions: "play this note, this loud, starting now, for this long." Most music players can play one. MIDI Studio reads that list and draws it as sheet music. You can then:
+
+1. Hear the music play.
+2. See the music notation (the score), with a red line moving across it to show the notes being played.
+3. Zoom the score in and out.
+4. Change the tempo.
+5. Mute instruments. This is useful for practice if you play an instrument in a group such as a band.
+6. Make your own score by playing a MIDI instrument, with MIDI Studio as the recorder.
+7. Tidy the score.
+8. Print it.
+
+## Why MIDI?
+
+1. MIDI files are very small compared with audio files, which is good for email.
+2. An audio file is a "final" product that is very hard to change.
+3. MIDI makes creativity much easier.
+
+## Where do I get MIDI files?
+
+1. Make them with a MIDI instrument, such as an electronic keyboard.
+2. Record an audio file and have an online program convert it to a `.mid` file.
+3. Look for free MIDI files online. Tens of thousands are available, of all kinds of music.
+
+## Limits of MIDI
+
+1. A MIDI file holds no sounds of its own. The program that plays it uses pre-recorded instrument sounds.
+2. Those pre-recorded sounds may not sound as good as your own instrument.
+3. Almost anything that can make a sound is used in music (washboards, spoons and so on), but the list of available pre-recorded sounds may not include an odd instrument from your audio recording (to convert to `.mid`) or from a MIDI file you found online.
+4. Some instruments, keyboards for example, record only one track, even though a musician needs a track for each hand to make a score another musician can play from. MIDI Studio has tools to fix that: see [Separate Hands](#separate-hands-piano-organ-accordion).
 
 ---
 

@@ -269,6 +269,13 @@ from theory import (
     collect_onsets,
     program_changes,
     program_at,
+    Lyrics,
+    track_onsets,
+    placed_syllables,
+    lyric_text_for_notes,
+    parse_lyric_text,
+    fit_lyrics,
+    lyric_event_text,
     find_voice_track,
     karaoke_current,
     karaoke_lines,
@@ -9790,6 +9797,8 @@ class LyricsView(tk.Toplevel):
             self._bg.set(background_percent(app.song))
             self._bg.pack(side=tk.LEFT, padx=(0, 2))
             self._bg.bind("<ButtonRelease-1>", lambda e: self.canvas.focus_set(), add="+")
+        tk.Button(tb, text="Edit words...", takefocus=0,   # v22ze-337
+                  command=lambda: self.app._edit_lyrics()).pack(side=tk.LEFT, padx=(14, 2), pady=2)
         tk.Label(tb, text="   Space plays or stops.  Left and Right move one measure.",
                  fg="#555", anchor="w").pack(side=tk.LEFT)
         self.canvas = tk.Canvas(self, bg=self.BG, highlightthickness=0)
@@ -9901,6 +9910,128 @@ class LyricsView(tk.Toplevel):
         if not hasattr(self, "_fonts"):
             self._fonts = {}
         self._fonts[tag] = font                          # Tk drops a font that nothing in Python refers to
+
+
+# ---- v22ze-337: Edit lyrics window ----------------------------------------------------------------------------------------
+class LyricsEditor(tk.Toplevel):
+    HELP = ("Paste or type the words.  A space separates words.  A hyphen splits a word into syllables: ev-ery-bod-y.  "
+            "_ is a note that holds the syllable before it.  A new line starts a new line of words.  "
+            "Write \\- for a real hyphen.  The words go onto the notes of the track you choose, one syllable per note.")
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        song = app.song
+        self.title("Edit lyrics")
+        self.geometry("820x560")
+        self._tracks = [(i, t) for i, t in enumerate(song.tracks) if t.notes]
+        ly = getattr(song, "lyrics", None)
+        pick = next((k for k, (_i, t) in enumerate(self._tracks) if getattr(t, "lyric_voice", False)), None)
+        if pick is None and ly and ly.syllables:
+            try:
+                j = find_voice_track([s[0] for s in ly.syllables],
+                                     [(t.name, t.program, t.channel, [n.tick for n in t.notes]) for _i, t in self._tracks],
+                                     song.ticks_per_beat)
+                pick = j
+            except Exception:
+                pick = None
+        self._pristine = True
+        self._left_out = 0
+        self._job = None
+        tk.Label(self, text=self.HELP, wraplength=780, justify=tk.LEFT, anchor="w").pack(fill=tk.X, padx=10, pady=(8, 4))
+        row = tk.Frame(self)
+        row.pack(fill=tk.X, padx=10)
+        tk.Label(row, text="Put the words on:").pack(side=tk.LEFT)
+        self._track_var = tk.StringVar(self)
+        names = ["%s  (%d notes)" % (t.name or "Track %d" % (i + 1),
+                                     len(track_onsets([n.tick for n in t.notes], song.ticks_per_beat)))
+                 for i, t in self._tracks]
+        self._combo = ttk.Combobox(row, textvariable=self._track_var, values=names, state="readonly", width=44)
+        self._combo.pack(side=tk.LEFT, padx=6)
+        self._combo.current(pick if pick is not None else 0)
+        self._combo.bind("<<ComboboxSelected>>", lambda e: self._track_changed())
+        bar = tk.Frame(self)                      # the buttons and the count stay in view however big the text is
+        bar.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=8)
+        tk.Button(bar, text="Apply", width=10, command=self._apply).pack(side=tk.RIGHT, padx=(6, 0))
+        tk.Button(bar, text="Cancel", width=10, command=self.destroy).pack(side=tk.RIGHT)
+        self._status = tk.Label(self, text="", anchor="w", justify=tk.LEFT, wraplength=780, fg="#333")
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=10)
+        body = tk.Frame(self)
+        body.pack(fill=tk.BOTH, expand=True, padx=10, pady=6)
+        self._text = tk.Text(body, wrap=tk.WORD, undo=True, height=8, font=("TkDefaultFont", 13))
+        sb = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self._text.yview)
+        self._text.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self._text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._fill()
+        self._text.bind("<<Modified>>", self._modified)
+        self._text.focus_set()
+
+    def _onsets(self):
+        i, t = self._tracks[self._combo.current()]
+        return i, track_onsets([n.tick for n in t.notes], self.app.song.ticks_per_beat)
+
+    def _fill(self):
+        ly = getattr(self.app.song, "lyrics", None)
+        _i, on = self._onsets()
+        text, self._left_out = lyric_text_for_notes(ly.syllables if ly else [], on, self.app.song.ticks_per_beat)
+        self._text.delete("1.0", tk.END)
+        self._text.insert("1.0", text)
+        self._text.edit_reset()
+        self._text.edit_modified(False)
+        self._pristine = True
+        self._update()
+
+    def _track_changed(self):
+        if self._pristine:
+            self._fill()
+        else:
+            self._update()
+
+    def _modified(self, _e=None):
+        if self._text.edit_modified():
+            self._pristine = False
+            self._text.edit_modified(False)
+            if self._job is not None:
+                self.after_cancel(self._job)
+            self._job = self.after(200, self._update)
+
+    def _counts(self):
+        _i, on = self._onsets()
+        items = parse_lyric_text(self._text.get("1.0", tk.END))
+        syl, extra, left = fit_lyrics(items, on)
+        return items, on, syl, extra, left
+
+    def _update(self):
+        self._job = None
+        items, on, syl, extra, left = self._counts()
+        s = "%d syllables on %d notes" % (len(syl), len(on))
+        holds = sum(1 for it in items if it[0] == "hold")
+        if holds:
+            s += " (%d held)" % holds
+        if extra:
+            s += ".  %d syllables have no note left and will be left out" % extra
+        elif syl and left:
+            s += ".  The last %d notes have no words" % left
+        if self._pristine and self._left_out:
+            s += ".  %d of the old words did not sit on a note of this track and are not shown" % self._left_out
+        self._status.configure(text=s + ".")
+
+    def _apply(self):
+        items, on, syl, extra, left = self._counts()
+        song = self.app.song
+        if not syl:
+            if not (getattr(song, "lyrics", None) and song.lyrics.syllables):
+                messagebox.showinfo("Edit lyrics", "There are no words to apply.", parent=self)
+                return
+            if not messagebox.askyesno("Edit lyrics", "The box is empty.  Remove all the words from this piece?", parent=self):
+                return
+        elif extra and not messagebox.askyesno(
+                "Edit lyrics", "%d syllables have no note left and will be left out.\n\nApply anyway?" % extra, parent=self):
+            return
+        i, _on = self._onsets()
+        self.app._apply_lyrics_edit(syl, i)
+        self.destroy()
 
 
 class MidiListView(tk.Toplevel):
@@ -19283,6 +19414,66 @@ class TimeScaleAction:   # v22ze-207
 
 
 @dataclass
+class LyricsAction:   # v22ze-337: one edit of the words (undo/redo)
+    description: str
+    before: dict
+    after: dict
+
+
+def _lyrics_snapshot(song):   # v22ze-337
+    return {"lyrics": getattr(song, "lyrics", None),
+            "orphan": list(getattr(song, "_orphan_events", None) or []),
+            "tracks": [(t, list(t.events), getattr(t, "lyric_voice", False), t.staff_mode) for t in song.tracks]}
+
+
+def _lyrics_restore(song, snap):   # v22ze-337
+    song.lyrics = snap["lyrics"]
+    song._orphan_events = list(snap["orphan"])
+    for t, ev, lv, sm in snap["tracks"]:
+        t.events = list(ev)
+        t.lyric_voice = lv
+        t.staff_mode = sm
+    song.modified = True
+
+
+def _apply_lyrics(song, syllables, track_index):   # v22ze-337
+    """Replace the words of the piece with `syllables` ([(tick, text, joined, newline)]), sung by song.tracks[track_index].
+    The old word events leave the file's data and the new ones are saved with the conductor events.  With no syllables the
+    words are removed.  Returns a LyricsAction for the undo stack."""
+    before = _lyrics_snapshot(song)
+    old = getattr(song, "lyrics", None)
+    kind = old.kind if old else "lyrics"
+    old_track = old.track_name if old else None
+
+    def is_word(m, in_lyric_track):
+        if kind == "lyrics":
+            return m.type == "lyrics"
+        return (in_lyric_track and m.type == "text"
+                and not str(m.text).startswith(("@", "Composer:", "Saved by MIDI Studio")))
+    song._orphan_events = [(t, m) for t, m in (getattr(song, "_orphan_events", None) or []) if not is_word(m, True)]
+    for tr in song.tracks:
+        tr.events = [e for e in tr.events if not is_word(e.msg, tr.name == old_track)]
+    if syllables:
+        for tick, text, joined, nl in syllables:
+            raw = lyric_event_text(text, joined, nl).encode("utf-8").decode("latin-1")   # mido writes text as Latin-1
+            song._orphan_events.append((tick, mido.MetaMessage("lyrics", text=raw, time=0)))
+        ly = Lyrics()
+        ly.syllables = list(syllables)
+        ly.kind, ly.total = "lyrics", len(syllables)
+        ly.track_name = song.tracks[track_index].name or ("track %d" % (track_index + 1))
+        ly.encoding = "ascii" if all(ord(c) < 128 for s in syllables for c in s[1]) else "utf-8"
+        song.lyrics = ly
+    else:
+        song.lyrics = None
+    for i, tr in enumerate(song.tracks):
+        tr.lyric_voice = bool(syllables) and i == track_index
+        if tr.lyric_voice:
+            tr.staff_mode = "single"          # one staff, never one of a piano's two hands
+    song.modified = True
+    return LyricsAction("Edit lyrics", before, _lyrics_snapshot(song))
+
+
+@dataclass
 class CalibrationAction:
     """Memento for a BPM or time-signature change (undo/redo).
 
@@ -19610,6 +19801,7 @@ class MidisoftStudio:
         vm.add_command(label="Piano Roll (vertical)",command=self._open_vertical_roll)
         vm.add_command(label="MIDI List\tCtrl+3",command=self._open_list_view,accelerator="Ctrl+3")
         vm.add_command(label="Lyrics (karaoke)",command=self._open_lyrics_view)   # v22ze-329
+        vm.add_command(label="Edit lyrics...",command=self._edit_lyrics)   # v22ze-337
         vm.add_command(label="Mixer",command=self._open_mixer)
         vm.add_separator()
         self._listen_menu_var = tk.IntVar(value=int(round(getattr(self, "_listen_pct", 100))))
@@ -19869,7 +20061,10 @@ class MidisoftStudio:
         import copy as _copy
         action = self._undo_stack.pop()
 
-        if isinstance(action, TimeScaleAction):   # v22ze-207
+        if isinstance(action, LyricsAction):   # v22ze-337
+            _lyrics_restore(self.song, action.before)
+            self._redo_stack.append(action)
+        elif isinstance(action, TimeScaleAction):   # v22ze-207
             _ts_restore(self.song, action.before)
             self._redo_stack.append(action)
         elif isinstance(action, CalibrationAction):
@@ -19956,7 +20151,10 @@ class MidisoftStudio:
         import copy as _copy
         action = self._redo_stack.pop()
 
-        if isinstance(action, TimeScaleAction):   # v22ze-207
+        if isinstance(action, LyricsAction):   # v22ze-337
+            _lyrics_restore(self.song, action.after)
+            self._undo_stack.append(action)
+        elif isinstance(action, TimeScaleAction):   # v22ze-207
             _ts_restore(self.song, action.after)
             self._undo_stack.append(action)
         elif isinstance(action, CalibrationAction):
@@ -24509,8 +24707,9 @@ class MidisoftStudio:
         self.root.focus_set()   # dismiss any open menu
         ly = getattr(self.song, "lyrics", None) if self.song else None
         if not ly or not ly.syllables:
-            messagebox.showinfo("Lyrics (karaoke)", "This piece has no lyrics. Open a MIDI or .kar file that holds "
-                                "words.", parent=self.root)
+            if messagebox.askyesno("Lyrics (karaoke)", "This piece has no lyrics.  Add some now?",   # v22ze-337
+                                   parent=self.root):
+                self._edit_lyrics()
             return
         for w in self._open_windows:
             try:
@@ -24518,6 +24717,24 @@ class MidisoftStudio:
                     w.lift(); w.focus_force(); return
             except Exception: pass
         self._open_windows.append(LyricsView(self.root, self))
+
+    def _edit_lyrics(self):   # v22ze-337
+        self.root.focus_set()   # dismiss any open menu
+        if not self.song or not any(t.notes for t in self.song.tracks):
+            messagebox.showinfo("Edit lyrics", "There are no notes to put words on.", parent=self.root)
+            return
+        for w in self._open_windows:
+            try:
+                if isinstance(w, LyricsEditor) and w.winfo_exists():
+                    w.lift(); w.focus_force(); return
+            except Exception: pass
+        self._open_windows.append(LyricsEditor(self.root, self))
+
+    def _apply_lyrics_edit(self, syllables, track_index):   # v22ze-337
+        action = _apply_lyrics(self.song, syllables, track_index)
+        self._push_undo(action)
+        self._refresh_views()
+        self._update_title()
 
     def _open_list_view(self):
         self.root.focus_set()   # dismiss any open menu
@@ -25615,7 +25832,8 @@ class MidisoftStudio:
             ("Playing ▸ Fingering Numbers…", "fingers numbers thumb 1 2 3 4 5 fingering", "fingering-numbers"),
             ("Playing ▸ Suggest Marks…", "staccato accent marks detect suggestions articulation", "suggest-marks"),
             ("Playing ▸ Soft Notes…", "quiet notes soft hide faint velocity screen", "soft-notes"),
-            ("View ▸ Lyrics (karaoke)", "lyrics karaoke words sing syllable large text", "the-menus"),
+            ("View ▸ Lyrics (karaoke)", "lyrics karaoke words sing syllable large text", "words-lyrics-and-the-singing-line"),
+            ("View ▸ Edit lyrics...", "lyrics words type paste edit syllable hyphen add change fix", "words-lyrics-and-the-singing-line"),
             ("View ▸ Listening speed", "slow down practice speed percent tempo rest time slower faster hear", "bpm-tempo-change-and-listening-speed"),
             ("Edit ▸ Hear selected notes", "click note sound play selected", "the-menus"),
         ]
@@ -25651,6 +25869,18 @@ class MidisoftStudio:
             ("Guide ▸ Metronome click", "metronome click beat", "the-row-of-buttons-across-the-top"),
             ("Guide ▸ MIDI output device (no sound)", "midi output device (no sound) synthesizer fluidsynth speaker silent", "something-not-working"),
             ("Guide ▸ Mixer", "mixer volume mute solo instrument sound", "four-ways-of-looking-at-the-music"),
+            ("Guide ▸ Background slider", "background slider singing voice quieter music behind the words mixer", "words-lyrics-and-the-singing-line"),
+            ("Guide ▸ Clef, changing", "clef treble bass change mark staff click apply", "the-editing-tabs"),
+            ("Guide ▸ Edit lyrics", "edit lyrics words type paste syllable hyphen", "words-lyrics-and-the-singing-line"),
+            ("Guide ▸ Instrument changes inside a piece", "instrument change program mid song ocarina kit", "words-lyrics-and-the-singing-line"),
+            ("Guide ▸ Karaoke", "karaoke words lyrics sing along large text", "words-lyrics-and-the-singing-line"),
+            ("Guide ▸ Lyrics (words)", "lyrics words syllables singing print musicxml", "words-lyrics-and-the-singing-line"),
+            ("Guide ▸ Octave marks (8va, 8vb)", "octave marks 8va 8vb 15ma 15mb ledger lines high low notes", "the-editing-tabs"),
+            ("Guide ▸ Arrow keys (move notes)", "arrow keys move notes half step octave up down", "the-editing-tabs"),
+            ("Guide ▸ Open, file refused or too big", "open file refused too big size limit memory cannot open empty folder", "the-menus"),
+            ("Guide ▸ Saving safely", "saving safe temporary file full disk crash export", "the-menus"),
+            ("Guide ▸ Singing line", "singing line voice track top under the words", "words-lyrics-and-the-singing-line"),
+            ("Guide ▸ Volume (Mixer)", "volume mixer slider loudest level expression bends", "four-ways-of-looking-at-the-music"),
             ("Guide ▸ MusicXML", "musicxml musescore sibelius finale export", "the-menus"),
             ("Guide ▸ Mute and Solo", "mute and solo silence one instrument track list", "the-track-list"),
             ("Guide ▸ Names of other products", "names of other products musescore midisoft microsoft apple compatibility tested macos", "names-trademarks-and-what-has-been-tested"),
