@@ -86,6 +86,7 @@ print("OK")
 
 class ClefClick(unittest.TestCase):
     @unittest.skipIf(sys.platform.startswith("linux") and not os.environ.get("DISPLAY"), "no display")
+    @unittest.skipIf(sys.platform == "darwin", "hung for 120 s on the macOS build machine (v22ze-339a); look at it on a real Mac")
     def test_click_from_any_tab(self):
         r = subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, SCRIPT)],
                            capture_output=True, text=True, timeout=120)

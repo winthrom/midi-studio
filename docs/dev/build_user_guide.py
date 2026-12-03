@@ -42,7 +42,7 @@ def main():
     try:   # v22ze-293: put the build in the subtitle and the page footer, taken from sys_platform.py
         sp = open(os.path.join(root, "sys_platform.py"), encoding="utf-8").read()
         rel = re.search(r'APP_RELEASE = "([^"]*)"', sp).group(1)
-        ver = re.search(r'APP_VERSION = "[^"]*?(\d+)"', sp).group(1)
+        ver = re.search(r'APP_VERSION = "[^"]*?(\d+[a-z]?)"', sp).group(1)
         stamp = "%s v%s" % (rel, ver)
         raw = open(src, "rb").read().decode("utf-8")
         new = re.sub(r"(?m)^subtitle: .*$", "subtitle: For MIDI Studio " + stamp, raw, count=1)

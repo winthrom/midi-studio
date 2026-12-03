@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.2 v339
+subtitle: For MIDI Studio 0.4.2 v339a
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.

@@ -250,6 +250,12 @@ def _title_hook(self, string=None):
 tk.Toplevel.title = _title_hook
 from xml.dom import minidom
 
+for _stream in (sys.stdout, sys.stderr):   # v22ze-339a: a cp1252 console cannot show an arrow; never stop for that
+    try:
+        _stream.reconfigure(errors="replace")
+    except Exception:
+        pass
+
 import mido
 
 from theory import (
