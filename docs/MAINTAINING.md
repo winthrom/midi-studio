@@ -1,7 +1,7 @@
 # Maintaining MIDI Studio
 
 For whoever opens this code next (including its author, a year from now). It says where things are, how the
-pieces connect, and which rules must not be broken. It describes build 22ze-300 (0.4.1 ready to release). Line numbers
+pieces connect, and which rules must not be broken. It describes build 22ze-339 (0.4.2 ready to release). Line numbers
 drift with every patch, so find things by name: `grep -n "def _auto_correct_run" gui.py`.
 
 If this file and the code disagree, the code is right; please fix this file.
@@ -515,6 +515,14 @@ libraries (audio transcription and hand tracking), larger installers on every pl
 angle, crossing hands confuse trackers, and Separate Hands already does well from the notes alone; typing fingerings is
 covered by step 7. Scraping YouTube is out (terms of use and copyright). Reopen if teachers ask. For getting MIDI from
 a recording, services such as pianotomidi.app exist (paid, closed, no API, uploads audio, we have not tested it).
+
+### Right-click help (idea 2026-12-03; for 0.4.3)
+
+Michael's idea: a real right-click (button 3) on a button or tab opens the User Guide at its section, like F1 does in a
+window. On Linux Tk draws its own menus, so the same works on menu items (bind `<Button-3>` and `<F1>` on the menu
+and use `menu.index("active")`; a posted menu holds the keyboard, which is why F1 does nothing there now). On Windows
+and macOS the menus are the system's and Tk gets no such events, so a menu item cannot do it there; use a "Guide" entry
+at the foot of each menu instead. NOT YET TRIED. Buttons and tabs are ordinary widgets and work everywhere.
 
 ### Cleanup after 0.4.2 (agreed 2026-11-21; not a feature, not security)
 
