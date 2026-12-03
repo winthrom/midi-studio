@@ -13463,6 +13463,7 @@ class ScoreView(tk.Frame):
                 piece.mark = getattr(cur, "mark", "")   # v22ze-260
                 piece.duration = max_dur
                 piece._orig = getattr(cur, "_orig", cur)   # v22ze-202
+                piece._tie_next = True   # v22ze-335: one note split by the barline, so the tie is real
                 _split_notes.append(piece)
                 # Piece 2 (continuation): starts at the barline, carries
                 # the remainder.  Loop again in case it crosses ANOTHER
@@ -13477,6 +13478,7 @@ class ScoreView(tk.Frame):
                 nxt.mark = getattr(cur, "mark", "")   # v22ze-260
                 nxt.duration = cur.duration - max_dur
                 nxt._orig = getattr(cur, "_orig", cur)   # v22ze-202
+                nxt._tie_in = True   # v22ze-335
                 cur = nxt
             if cur is not None:
                 _split_notes.append(cur)
@@ -15619,6 +15621,14 @@ class ScoreView(tk.Frame):
                     cont_note = cn
                     break
             if cont_note is None:
+                continue
+            # v22ze-335: a note that ends AT the barline and a same-pitch note after it are two notes unless
+            # the first was split from the second (the Score's own split of a note running over the barline)
+            # or the file / a fix marked them tied.  Repeated notes get no tie.
+            if end_tick <= next_ms and not (
+                    getattr(note, "_tie_next", False) or getattr(cont_note, "_tie_in", False)
+                    or getattr(note, "articulation", "") == "tie_predecessor"
+                    or getattr(cont_note, "articulation", "") == "tie_continuation"):
                 continue
 
             pos, _ = note_staff_pos(note, _song_uses_flats(self.app.song))
