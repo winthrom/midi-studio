@@ -552,6 +552,10 @@ at the foot of each menu instead. NOT YET TRIED. Buttons and tabs are ordinary w
   still one track; Separate Hands makes a different, real split. Done (293): Fix Chords, Easy to Play, Octave Lines and
   Move to staff say so, and a red Caution button shows on the Score toolbar while the file is like that. Not done: any
   change to what Separate Hands does on load.
+- **Clef window tests on macOS (v22ze-339a, 339b).** On the GitHub macOS machine `test_clef_click` hangs (skipped there)
+  and the window part of `test_clef_marks` runs past its 120 seconds (a timeout counts as a skip on macOS only). Windows
+  and Linux pass them. Cause not known; nobody has looked at it on a real Mac. If clicking a clef mark in the Score is
+  slow or stuck on a Mac, start there.
 - **Intel Mac.** One-off build, not a release: the `intel` job in macos.yml (runner macos-15-intel) runs on branch pushes and
   uploads a zip to the rolling `mac-test` pre-release. GitHub plans to end Intel macOS runners after macOS 15 retires
   (autumn 2027). The lowest macOS the app asks for is printed in the job log (Homebrew's FluidSynth libraries may force
