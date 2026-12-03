@@ -599,3 +599,109 @@ def program_at(events, first, tick):
             break
         prog = p
     return prog
+
+
+# ---- v22ze-337: editing lyrics ----------------------------------------------------------------------------------------
+def track_onsets(note_ticks, ticks_per_beat):
+    """Where the notes of one line start: the sorted ticks, notes that start together (a chord) counting once."""
+    tol = max(1, ticks_per_beat // 16)
+    out = []
+    for t in sorted(note_ticks):
+        if not out or t - out[-1] > tol:
+            out.append(t)
+    return out
+
+
+def placed_syllables(syllables, onset_ticks, ticks_per_beat):
+    """Like place_syllables (same matching), but each entry is (text, joined, newline) so the words can be written out
+    again.  Returns (entries, placed)."""
+    on = list(onset_ticks)
+    tol = max(1, ticks_per_beat // 4)
+    entries = [None] * len(on)
+    ptr = placed = 0
+    for tick, text, joined, nl in sorted(syllables, key=lambda s: s[0]):
+        j = bisect.bisect_left(on, tick, lo=ptr)
+        best = None
+        for k in (j - 1, j):
+            if ptr <= k < len(on) and abs(on[k] - tick) <= tol:
+                if best is None or abs(on[k] - tick) < abs(on[best] - tick):
+                    best = k
+        if best is None:
+            continue
+        entries[best] = (text, joined, nl)
+        ptr = best + 1
+        placed += 1
+    return entries, placed
+
+
+def lyric_text_for_notes(syllables, onset_ticks, ticks_per_beat):
+    """The words laid out note by note for the editing box: a hyphen after a syllable that the next one continues, _ for a
+    note with no syllable of its own, a new line where a line of words starts.  Returns (text, left_out) where left_out is
+    how many syllables sit on no note and so are not shown."""
+    entries, placed = placed_syllables(syllables, onset_ticks, ticks_per_beat)
+    out, glue = [], False
+    for e in entries:
+        if e is None:
+            tok, joined, nl = "_", False, False
+        else:
+            text, joined, nl = e
+            tok = text.replace("-", "\\-").replace(" ", "_")
+            if joined:
+                tok += "-"
+        if nl and out:
+            out.append("\n")
+        elif out and out[-1] != "\n" and not (glue and e is not None):
+            out.append(" ")
+        out.append(tok)
+        glue = bool(e is not None and joined)
+    return "".join(out), len(syllables) - placed
+
+
+def parse_lyric_text(text):
+    """The editing box -> [(kind, text, joined, newline)], kind "syl" or "hold".  A space separates words; - splits a word
+    into syllables (a hyphen at the end of a word means the next word continues it); a lone _ is a note that holds the
+    syllable before it; _ inside a word is a space; \\- is a real hyphen; each new line starts a new line of words."""
+    items, pending = [], True
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        toks = line.split()
+        if not toks:
+            continue
+        for tok in toks:
+            if tok == "_":
+                items.append(("hold", "", False, False))
+                continue
+            raw = tok.replace("\\-", "\x00")
+            trailing = raw.endswith("-")
+            parts = [p.replace("\x00", "-").replace("_", " ") for p in raw.split("-")]
+            parts = [p for p in parts if p.strip() != ""]
+            for i, p in enumerate(parts):
+                items.append(("syl", p, (i < len(parts) - 1) or trailing, pending))
+                pending = False
+        pending = True
+    for k in range(len(items) - 1, -1, -1):          # the last syllable ends its word
+        if items[k][0] == "syl":
+            items[k] = ("syl", items[k][1], False, items[k][3])
+            break
+    return items
+
+
+def fit_lyrics(items, onset_ticks):
+    """Lay parse_lyric_text items on the notes in order: a syllable takes the next note, a hold passes one.  Returns
+    (syllables, extra, notes_left): syllables = [(tick, text, joined, newline)]; extra = syllables with no note left;
+    notes_left = notes after the last item."""
+    syl, k, extra = [], 0, 0
+    for kind, text, joined, nl in items:
+        if k >= len(onset_ticks):
+            if kind == "syl":
+                extra += 1
+            continue
+        if kind == "syl":
+            syl.append((onset_ticks[k], text, joined, nl))
+        k += 1
+    return syl, extra, max(0, len(onset_ticks) - k)
+
+
+def lyric_event_text(text, joined, newline):
+    """The text of the lyric event that holds one syllable: a space after it when the word ends, a backslash before it
+    when a line of words starts (the karaoke way, which find_lyrics reads back)."""
+    return ("\\" if newline else "") + text + ("" if joined else " ")
