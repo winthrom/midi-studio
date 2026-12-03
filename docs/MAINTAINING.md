@@ -306,6 +306,12 @@ singing line; a track the person set to Grand is still grand.  Same rule as `key
 Screen ties (v22ze-335): `ScoreView._draw_ties` is geometric, so a note ending exactly at the barline with the same
 pitch starting the next bar used to be tied.  The render-only split of a note running over the barline now marks its
 pieces (`_tie_next`, `_tie_in`); a tie is drawn only for those or for notes marked tie_predecessor/tie_continuation.
+Instrument changes (v22ze-336): `Track.program` is the OPENING instrument (was: the last); every program_change stays
+in `Track.events`.  `theory.program_changes/program_at`.  `to_mid` writes the tick-0 program only when the events have
+none at tick 0, and sorts a program change before a note at the same tick.  `Transport._run_body` sends the instrument
+in force at the start and each later change; `_reset_programs` restores the opening one after playback.
+`_set_track_program` (Mixer) drops all changes.  Tools that build new tracks from one (hand split, merge) still keep
+only the opening instrument -- known.
 The singing line (v22ze-330): `theory.find_voice_track` picks the track whose note starts match the syllables
 (name hints help; maintainer's judgment); `_voice_first` moves it to `song.tracks[0]` on load, sets
 `lyric_voice` and one staff. The reorder is real (saved with the file) because render order must equal track

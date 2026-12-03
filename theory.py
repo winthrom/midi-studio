@@ -580,3 +580,22 @@ def collect_onsets(state, text, piece_ticks):
         state["ticks"].append(pt)
     if k != len(piece_ticks):
         state["ok"] = False
+
+
+# ---- v22ze-336: instrument changes inside a piece -----------------------------------------------------------------------
+def program_changes(events):
+    """[(tick, program)] of the instrument changes among a track's events, in time order (two at one tick keep their
+    order in the file, so the last one wins)."""
+    out = [(e.tick, e.msg.program) for e in events if getattr(e.msg, "type", "") == "program_change"]
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def program_at(events, first, tick):
+    """The instrument in force at `tick`: the last change at or before it, else `first` (the opening instrument)."""
+    prog = first
+    for t, p in program_changes(events):
+        if t > tick:
+            break
+        prog = p
+    return prog

@@ -267,6 +267,8 @@ from theory import (
     place_syllables,
     lyricmode_text,
     collect_onsets,
+    program_changes,
+    program_at,
     find_voice_track,
     karaoke_current,
     karaoke_lines,
@@ -3758,7 +3760,7 @@ class Song:
                 elif msg.type == "key_signature":
                     song.key_sig = msg.key  # e.g. "Bb", "F#", "C"
                 elif msg.type == "program_change":
-                    ch_prog[msg.channel] = msg.program
+                    ch_prog.setdefault(msg.channel, msg.program)   # v22ze-336: the opening instrument
             ch_tracks = {}
             open_n = {}
             abs_t = 0
@@ -3787,6 +3789,8 @@ class Song:
                         ch_tracks[ch].volume = msg.value
                     ch_tracks[ch].events.append(MidiEvent(abs_t, msg))
                 elif msg.type == "pitchwheel":   # v22ze-331: was dropped from single-track files
+                    ch_tracks[ch].events.append(MidiEvent(abs_t, msg))
+                elif msg.type == "program_change":   # v22ze-336: every instrument change is kept
                     ch_tracks[ch].events.append(MidiEvent(abs_t, msg))
             # Flush any unclosed notes (file truncated or missing note-off)
             for (ch, pitch), (s, v) in open_n.items():
@@ -3871,6 +3875,9 @@ class Song:
                 for (ch, pitch), (s, v) in open_n.items():
                     dur = max(1, mid.ticks_per_beat // 2)
                     tr.notes.append(MidiNote(s, pitch, v, dur, ch))
+                _pcs336 = program_changes(tr.events)   # v22ze-336: the opening instrument, not the last
+                if _pcs336:
+                    tr.program = _pcs336[0][1]
                 if tr.notes or (tr.events and i > 0):
                     song.tracks.append(tr)
 
@@ -4022,11 +4029,15 @@ class Song:
 
             mt = mido.MidiTrack()
             mt.name = tr.name
-            evs = [
+            _pc336 = program_changes(tr.events)   # v22ze-336: the instrument changes inside the piece
+            evs = [] if (_pc336 and _pc336[0][0] == 0) else [
                 (
                     0,
                     mido.Message("program_change", channel=tr.channel, program=tr.program, time=0),
                 ),
+            ]
+            _cc7_336 = len(evs)    # where the volume entry just below sits
+            evs += [
                 (
                     0,
                     mido.Message(
@@ -4064,16 +4075,16 @@ class Song:
                     )
                 )
             for e in tr.events:
-                if e.msg.type not in ("set_tempo", "time_signature", "program_change"):
+                if e.msg.type not in ("set_tempo", "time_signature"):   # v22ze-336: instrument changes stay
                     m = e.msg   # v22ze-331: the file's volume changes follow the slider and the channel
                     if m.type == "control_change" and m.control == 7:
                         m = m.copy(value=scaled_volume(m.value, tr.volume, ref331))
-                    if m.type in ("control_change", "pitchwheel", "aftertouch", "polytouch"):
+                    if m.type in ("control_change", "pitchwheel", "aftertouch", "polytouch", "program_change"):
                         m = m.copy(channel=tr.channel)
                     evs.append((e.tick, m))
             if any(e.tick == 0 and e.msg.type == "control_change" and e.msg.control == 7 for e in tr.events):
-                del evs[1]      # the file sets the volume at the start itself (scaled above)
-            evs.sort(key=lambda x: x[0])
+                del evs[_cc7_336]      # the file sets the volume at the start itself (scaled above)
+            evs.sort(key=lambda x: (x[0], 0 if x[1].type == "program_change" else 1))   # v22ze-336: before a note
             prev = 0
             for tick, msg in evs:
                 try:
@@ -8768,6 +8779,12 @@ def voice_forward_on(song):   # v22ze-331
     return any(getattr(t, "volume_before_forward", None) for t in song.tracks)
 
 
+def _set_track_program(tr, program):   # v22ze-336
+    """Choose one instrument for a track: it replaces every instrument change inside the piece."""
+    tr.program = program
+    tr.events = [e for e in tr.events if getattr(e.msg, "type", "") != "program_change"]
+
+
 def background_percent(song):   # v22ze-332
     """The share of their own level the other tracks are held at while the voice is brought out (100 = normal)."""
     if not voice_forward_on(song):
@@ -8870,6 +8887,12 @@ class Transport:
             self._send_bend(ch, 0)
             if ranged:
                 self._send_bend_range(ch, 2)
+
+    def _reset_programs(self):   # v22ze-336
+        """After playback: each channel goes back to its track's opening instrument (for live playing)."""
+        for tr in self.song.tracks:
+            if any(t > 0 for t, _p in program_changes(tr.events)):
+                _send_raw(0xC0 | tr.channel, tr.program)
 
     def _all_sounds_off(self):
         """Send all-sounds-off (CC 120) + all-notes-off (CC 123) + sustain release
@@ -9069,6 +9092,10 @@ class Transport:
                 self._reset_controls()
             except Exception as e:
                 print("[Transport] could not reset the controls:", e)
+            try:   # v22ze-336
+                self._reset_programs()
+            except Exception as e:
+                print("[Transport] could not reset the instruments:", e)
             self._clock = None  # v22ze-166
             self._playing = False
             self._recording = False
@@ -9097,7 +9124,11 @@ class Transport:
             if has_solo and not tr.solo:
                 continue
             ch = tr.channel
-            timeline.append((0.0, lambda c=ch, pg=tr.program: _send_raw(0xC0 | c, pg)))
+            _pcs = program_changes(tr.events)   # v22ze-336: the instrument in force here, then each change
+            timeline.append((0.0, lambda c=ch, pg=program_at(tr.events, tr.program, start_t): _send_raw(0xC0 | c, pg)))
+            for _ptick, _pg in _pcs:
+                if _ptick > start_t:
+                    timeline.append((t2s(_ptick), lambda c=ch, pg=_pg: _send_raw(0xC0 | c, pg)))
             for note in _sound_list(tr.notes):    # v22ze-191
                 if note.tick < start_t:
                     continue
@@ -10668,7 +10699,15 @@ class MixerView(tk.Frame):
             def mk_p(idx, v):
                 def cb(val):
                     _tr = self.app.song.tracks[idx]
-                    _tr.program = GM_INSTRUMENTS.index(val)
+                    _later = [p for t, p in program_changes(_tr.events) if t > 0]   # v22ze-336
+                    if _later and not messagebox.askyesno(
+                            "Instrument",
+                            "This track changes instrument %d time%s during the piece.\n\n"
+                            "Choosing one instrument here replaces all of them.  Continue?"
+                            % (len(_later), "" if len(_later) == 1 else "s")):
+                        v.set(GM_INSTRUMENTS[_tr.program])
+                        return
+                    _set_track_program(_tr, GM_INSTRUMENTS.index(val))
                     self.app.song.modified = True
                     # v22ze-141: keep a program-made name ("Ch 1 - <instrument>")
                     # in step with the new instrument; typed names stay as they are.
