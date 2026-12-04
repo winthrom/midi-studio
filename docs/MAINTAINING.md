@@ -1,7 +1,7 @@
 # Maintaining MIDI Studio
 
 For whoever opens this code next (including its author, a year from now). It says where things are, how the
-pieces connect, and which rules must not be broken. It describes build 22ze-339 (0.4.2 ready to release). Line numbers
+pieces connect, and which rules must not be broken. It describes build 22ze-340 (0.4.3-dev, after release 0.4.2). Line numbers
 drift with every patch, so find things by name: `grep -n "def _auto_correct_run" gui.py`.
 
 If this file and the code disagree, the code is right; please fix this file.
