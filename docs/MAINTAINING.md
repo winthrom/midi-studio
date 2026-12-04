@@ -194,7 +194,8 @@ date. To see them: `git checkout v0.4.0 -- synth.py export.py`.
 
 The maintainer's patch routine (one small script per change):
 
-- Run from the repo root: `python3 patch_NAME.py`. It replaces exact text and checks each replacement is found
+- Put the script in `patches/` and run it from the repo root: `python3 patches/patch_NAME.py`. (Finished scripts stay
+  there; the repo root holds none.) It replaces exact text and checks each replacement is found
   exactly the stated number of times; otherwise it prints `REFUSED` and changes nothing.
 - It is safe to run twice ("Already applied. Nothing changed."), keeps CRLF line ends, runs `py_compile` and
   bumps `APP_VERSION` and `APP_TIMESTAMP` in `sys_platform.py`.

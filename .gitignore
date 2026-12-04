@@ -244,3 +244,9 @@ packaging/macos/payload/sound/*
 lions_emblem.*
 assets/lions/
 *lions*emblem*
+
+# Certificate requests and keys never go in the repository (v22ze-341)
+*.csr
+*.pfx
+*.p12
+*.key
