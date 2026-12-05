@@ -17873,7 +17873,7 @@ _FP_SPAN = {
 _FP_W = dict(stretch=2.0, small=1.0, small_nt=2.0, large=1.0, large_nt=2.0, poschg_full=2.0, poschg_half=1.0, poschg_size=1.0,
              weak=1.0, f345=1.0, f34=1.0, f4black=1.0, thumb_black=1.0, thumb_black_w=2.0, five_black_w=2.0, thumb_pass=1.0,
              thumb_pass_wb=3.0, same_finger=60.0, chord_shape=2.0, cross_adj={2: 2.5, 3: -2.0, 4: 1.0, 5: 0.0},
-             scale_gap=6.0, scale_mono=3.0, scale_thumb=20.0)   # v22ze-289: scale_gap, scale_mono are the scale-run rules (see _fp_search)
+             scale_gap=6.0, scale_mono=3.0, scale_thumb=20.0, thumb_two=3.0)   # v22ze-289: scale_gap, scale_mono are the scale-run rules (see _fp_search)
 # v22ze-342: where the thumb goes in each major scale, as pitch classes (C = 0), for the right and the left hand.  Standard graded-exam
 # fingering (ABRSM Piano Scales & Arpeggios): the thumbs fall on the tonic and 4th degree in C G D A E B (right hand) and on the tonic
 # and 5th in C G D A E F (left hand).  Right hand: F and C in F and D flat, C and F in B flat and A flat, F and C in E flat.  Left hand:
@@ -17977,6 +17977,19 @@ def _fp_shape(k, span):
     return (1, 2, 3, 4, 5) if k == 5 else None
 
 
+def _fp_thumb_pair(pitches, hand):
+    """v22ze-343: may the thumb play the two outer notes of this chord together?  Yes when the chord has at least three notes and its
+    two thumb-side notes (right hand: the two lowest, left hand: the two highest) are neighbouring keys of one colour: a semitone
+    or a whole tone apart, both white or both black.  Sources: the Keyboard introduction at timbreandorchestration.org (the
+    thumb may play two adjacent white notes or two adjacent black notes, not a mixture) and Melanie Spanswick, "Two notes, one
+    finger!", Piano Professional 49 (December 2018).  Not taken from PIG."""
+    ps = sorted(set(pitches))
+    if len(ps) < 3:
+        return False
+    a, b = (ps[0], ps[1]) if hand == "R" else (ps[-1], ps[-2])
+    return abs(b - a) in (1, 2) and ((a % 12) in _FP_BLACK) == ((b % 12) in _FP_BLACK)
+
+
 def _fp_search(events, hand):
     """The cheapest fingering for one hand.  events: lists of MIDI pitches struck together (chords of 1-5 notes).
     Returns one {pitch: finger} per event."""
@@ -17987,6 +18000,9 @@ def _fp_search(events, hand):
     if n_ev == 0:
         return []
     cands = [list(_it.combinations(range(1, 6), len(e))) for e in ev]   # fingers rise along q within a chord
+    for e, cs in zip(ev, cands):   # v22ze-343: a chord of 3-6 notes may give the thumb two neighbouring keys of one colour (1, 1, ...)
+        if len(e) <= 6 and _fp_thumb_pair([p for _q, p in e], hand):
+            cs.extend((1, 1) + c2 for c2 in _it.combinations(range(2, 6), len(e) - 2))
     black = lambda p: (p % 12) in _FP_BLACK   # noqa: E731
 
     def intra(i, A):
@@ -17996,12 +18012,15 @@ def _fp_search(events, hand):
             pb = black(qs[k - 1][1]) if k > 0 else None
             nb = black(qs[k + 1][1]) if k + 1 < len(qs) else None
             c += _fp_note(A[k], black(p), pb, nb)
-            if k > 0:
+            if k > 0 and not (k == 1 and A[0] == 1 and A[1] == 1):   # v22ze-343: the thumb on two keys has no pair cost
                 c += _fp_pair(A[k - 1], A[k], qs[k - 1][0], q, black(qs[k - 1][1]), black(p), True)
         if len(qs) > 1 and A != _fp_shape(len(qs), qs[-1][0] - qs[0][0]):
             c += _FP_W["chord_shape"]
+        th = 1 if (len(qs) >= 3 and A[0] == 1 and A[1] == 1) else 0   # v22ze-343: the thumb plays the two lowest keys
+        if th:
+            c += _FP_W["thumb_two"]
         if len(qs) >= 3:
-            c += _fp_pair(A[0], A[-1], qs[0][0], qs[-1][0], black(qs[0][1]), black(qs[-1][1]), True) * 0.5
+            c += _fp_pair(A[th], A[-1], qs[th][0], qs[-1][0], black(qs[th][1]), black(qs[-1][1]), True) * 0.5
         return c
 
     # v22ze-289: a plain scale run (single notes, steps of 1 or 2 semitones, one direction, never two half steps in a row)
@@ -18135,7 +18154,7 @@ def _fingering(song, rh_i, lh_i):
             prev_key = None
             for k, ((_t, g), r) in enumerate(zip(passage, res)):
                 ps = sorted(set(x.pitch for x in g))
-                big = len(ps) >= 4 or (len(ps) > 1 and ps[-1] - ps[0] >= 9)
+                big = len(ps) >= 4 or (len(ps) > 1 and ps[-1] - ps[0] >= 9) or len(set(r[x] for x in ps)) < len(ps)   # 343: 1, 1 matters
                 key_p = ps[-1] if hand == "R" else ps[0]   # the outer note, as in the search
                 matter = (k == 0) or big
                 if prev_key is not None and not matter:
@@ -18153,7 +18172,9 @@ def _fingering(song, rh_i, lh_i):
                     out[id(x)] = (r[x.pitch], matter, hand)
             del passage[:]
         for t, g in strikes:
-            if len(set(x.pitch for x in g)) > 5:   # more notes than fingers: no suggestion, and the passage restarts
+            nps = sorted(set(x.pitch for x in g))
+            if len(nps) > 6 or (len(nps) > 5 and not _fp_thumb_pair(nps, hand)):   # v22ze-343: six notes need the thumb on two keys
+                # more notes than fingers: no suggestion, and the passage restarts
                 _flush()
                 p_end = None
                 continue

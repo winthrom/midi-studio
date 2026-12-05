@@ -256,12 +256,18 @@ program does); splitting repeated chords between the hands (changes the printed 
 To do:
 - One final measurement on the held-out even-numbered PIG pieces (run once; report how many variants were tried).
   As of 2026-12-04 the even half has never been run. Changes since the development half was last used: the key-aware
-  scale fix (342, from textbook charts, written without looking at any PIG result).
+  scale fix (342, from textbook charts, written without looking at any PIG result); the thumb on two neighbouring keys of
+  one colour in wide and six-note chords (343, from the timbreandorchestration.org Keyboard introduction and Spanswick,
+  Piano Professional 49, written without looking at any PIG result; its weight thumb_two=3.0 is a judgement, not fitted).
 - Fingering: the twelve major scales are fingered as the textbooks teach, two octaves, both hands, both directions
   (v22ze-342, `_SCALE_THUMBS` in `_fp_search`: a run that is a whole major scale starting or ending on its tonic; the
   finger on the very top or bottom note varies between books and is left to the general rules). Not covered: minor
   scales, and runs that start and end off the tonic; they follow the general rules and nobody has checked them against a
-  textbook. The 342 table came from scale charts, not from PIG. Idea from the Revolutionary Etude: a figure repeated in a sequence should take the same fingering (the
+  textbook. The 342 table came from scale charts, not from PIG.
+- Fingering: a chord of 3-6 notes whose two thumb-side keys are neighbours of one colour may give the thumb both (1, 1; v22ze-343,
+  `_fp_thumb_pair`, weight `thumb_two`). A six-note strike is numbered only when that pair exists; seven or more still get
+  no numbers. Separate Hands and Fix Chords still count six notes as too many for one hand (their limit is five). Source:
+  timbreandorchestration.org Keyboard introduction; Spanswick, Piano Professional 49 (2018). Not from PIG. Idea from the Revolutionary Etude: a figure repeated in a sequence should take the same fingering (the
   composer writes 4/1 patterns); an earlier chord-repeat test showed no PIG gain, so test on the Etude first.
 - Check why Separate Hands put three stray notes in the right hand of the Revolutionary Etude (Octave Lines may
   already cover it).
