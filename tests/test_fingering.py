@@ -35,8 +35,12 @@ class TestFingeringSearch(unittest.TestCase):
         ru, rd = [1, 2, 3, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 3, 2, 1]
         for name, pc in (("C", 0), ("G", 7), ("D", 2), ("A", 9), ("E", 4), ("F", 5)):
             with self.subTest(scale=name):
-                self.assertEqual(_fing(gui, _scale(60 + pc), "R"), ru)
-                self.assertEqual(_fing(gui, _scale(60 + pc)[::-1], "R"), rd)
+                if name == "F":   # v22ze-342: F major right hand is 1 2 3 4 1 2 3 4 (the thumb never goes on B flat)
+                    self.assertEqual(_fing(gui, _scale(60 + pc), "R"), [1, 2, 3, 4, 1, 2, 3, 4])
+                    self.assertEqual(_fing(gui, _scale(60 + pc)[::-1], "R"), [4, 3, 2, 1, 4, 3, 2, 1])
+                else:
+                    self.assertEqual(_fing(gui, _scale(60 + pc), "R"), ru)
+                    self.assertEqual(_fing(gui, _scale(60 + pc)[::-1], "R"), rd)
                 self.assertEqual(_fing(gui, _scale(48 + pc), "L"), rd)
                 self.assertEqual(_fing(gui, _scale(48 + pc)[::-1], "L"), ru)
 

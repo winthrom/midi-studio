@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v340
+subtitle: For MIDI Studio 0.4.3-dev v342
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -473,7 +473,7 @@ Things to know:
 - **It starts Off for every file you open.** The setting is not saved in the file.
 - **It cannot be edited note by note.** It is on or off, nothing else.
 - **It is a suggestion from the notes alone,** not a teacher's fingering. It follows common rules: the thumb passes under the fingers going away from it, and the fingers cross over the thumb coming back, mirrored for the left hand. The thumb passes under finger 3 in preference to finger 4, and two different keys played close together are not given the same finger.
-- **How it is worked out.** The program looks for the easiest fingering of the whole passage, not note by note, using the published cost rules of Parncutt, Sloboda, Clarke, Raekallio and Desain ("An ergonomic model of keyboard fingering for melodic fragments", Music Perception 14, 1997), plus the usual textbook fingerings for scales and chords. It was checked against the 24 major and minor scales, and compared with pianists' fingerings in the PIG data set (Nakamura, Saito and Yoshii, "Statistical Learning and Estimation of Piano Fingering", Information Sciences 517, 2020), used with the authors' permission for evaluation only. That data is not part of this program.
+- **How it is worked out.** The program looks for the easiest fingering of the whole passage, not note by note, using the published cost rules of Parncutt, Sloboda, Clarke, Raekallio and Desain ("An ergonomic model of keyboard fingering for melodic fragments", Music Perception 14, 1997), plus the usual textbook fingerings for chords and for the twelve major scales (two octaves, both hands, both directions). Minor scales and other runs follow the general rules and have not been checked against a textbook. It was compared with pianists' fingerings in the PIG data set (Nakamura, Saito and Yoshii, "Statistical Learning and Estimation of Piano Fingering", Information Sciences 517, 2020), used with the authors' permission for evaluation only. That data is not part of this program.
 - **The numbers also appear in the printed score and in the MusicXML export** (section 9), following your setting. Nothing changes in the music, and nothing is saved in the MIDI file.
 - **It needs two hands.** If the file is one track with both hands, the program offers to run **Separate Hands** first. If there are several tracks, it asks you to use **Tracks ▸ Combine Tracks**, then **Separate Hands**.
 - **Check it** by ear and eye with an expert such as a music teacher or performer, as described at the top of this section.

@@ -255,9 +255,13 @@ program does); splitting repeated chords between the hands (changes the printed 
 
 To do:
 - One final measurement on the held-out even-numbered PIG pieces (run once; report how many variants were tried).
-- Fingering: scales are right for the right hand in C D E F G A B (two octaves, both ways) and for the left hand up in
-  C D E G A and down in E. Still wrong or unchecked: left hand down in C D F G A, left hand up in F, black-key
-  scales. Idea from the Revolutionary Etude: a figure repeated in a sequence should take the same fingering (the
+  As of 2026-12-04 the even half has never been run. Changes since the development half was last used: the key-aware
+  scale fix (342, from textbook charts, written without looking at any PIG result).
+- Fingering: the twelve major scales are fingered as the textbooks teach, two octaves, both hands, both directions
+  (v22ze-342, `_SCALE_THUMBS` in `_fp_search`: a run that is a whole major scale starting or ending on its tonic; the
+  finger on the very top or bottom note varies between books and is left to the general rules). Not covered: minor
+  scales, and runs that start and end off the tonic; they follow the general rules and nobody has checked them against a
+  textbook. The 342 table came from scale charts, not from PIG. Idea from the Revolutionary Etude: a figure repeated in a sequence should take the same fingering (the
   composer writes 4/1 patterns); an earlier chord-repeat test showed no PIG gain, so test on the Etude first.
 - Check why Separate Hands put three stray notes in the right hand of the Revolutionary Etude (Octave Lines may
   already cover it).

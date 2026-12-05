@@ -1,6 +1,7 @@
-"""Tests for scale-run fingering over two octaves (v22ze-289).  Skipped where gui cannot be imported.
-Only the cases where the standard pattern is certain are fixed here: right hand both ways in C D E F G A B, left hand
-going up in C D E G A, left hand going down in E.  Other keys (black-key scales, left hand down) are not claimed."""
+"""Tests for scale-run fingering over two octaves (v22ze-289, 342).  Skipped where gui cannot be imported.
+v22ze-342: all twelve major scales, both hands, both directions, as the graded-exam books and teaching sites give them (one
+octave pattern repeated; the finger on the very top or bottom note varies between books, so that one note is not tested).
+Minor, chromatic and partial scales are not claimed."""
 import os
 import sys
 import unittest
@@ -41,10 +42,22 @@ def _rules_off(gui, fn):
         gui._FP_W.update(saved)
 
 
+TONIC = {"C": 0, "G": 7, "D": 2, "A": 9, "E": 4, "B": 11, "F": 5, "F#": 6, "Db": 1, "Ab": 8, "Eb": 3, "Bb": 10}
+_RH_C = "123123412312345"
+TABLE = {
+    "R": {"C": _RH_C, "G": _RH_C, "D": _RH_C, "A": _RH_C, "E": _RH_C, "B": _RH_C,
+          "F": "123412312341234", "F#": "234123123412312", "Db": "231234123123412",
+          "Ab": "341231234123123", "Eb": "312341231234123", "Bb": "412312341231234"},
+    "L": {"C": "543213214321321", "G": "543213214321321", "D": "543213214321321", "A": "543213214321321",
+          "E": "543213214321321", "F": "543213214321321", "B": "432143213214321", "F#": "432132143213214",
+          "Db": "321432132143213", "Ab": "321432132143213", "Eb": "321432132143213", "Bb": "321432132143213"},
+}
+
+
 class TestScaleRuns(unittest.TestCase):
     def test_right_hand_two_octaves(self):
         gui = _gui()
-        for name in "C D E F G A B".split():
+        for name in "C D E G A B".split():
             p = _scale(60 + PC[name], 2)
             with self.subTest(key=name):
                 self.assertEqual(_fing(gui, p, "R"), "123123412312345")
@@ -52,13 +65,45 @@ class TestScaleRuns(unittest.TestCase):
 
     def test_left_hand_two_octaves_up(self):
         gui = _gui()
-        for name in "C D E G A".split():
+        for name in "C D E G A F".split():
             with self.subTest(key=name):
                 self.assertEqual(_fing(gui, _scale(36 + PC[name], 2), "L"), "543213214321321")
+                self.assertEqual(_fing(gui, _scale(36 + PC[name], 2)[::-1], "L"), "123123412312345")
 
-    def test_left_hand_two_octaves_down_e_major(self):
+    def test_all_twelve_major_scales_both_hands_both_ways(self):
         gui = _gui()
-        self.assertEqual(_fing(gui, _scale(36 + PC["E"], 2)[::-1], "L"), "123123412312345")
+        for name, pc in TONIC.items():
+            for hand, base in (("R", 60), ("L", 36)):
+                want = TABLE[hand][name]
+                up = _scale(base + pc, 2)
+                with self.subTest(key=name, hand=hand):
+                    self.assertEqual(_fing(gui, up, hand)[:-1], want[:-1], "going up")
+                    self.assertEqual(_fing(gui, up[::-1], hand)[1:], want[::-1][1:], "coming down")
+
+    def test_black_keys_never_get_the_thumb_in_the_black_key_scales(self):
+        gui = _gui()
+        for name in ("F#", "Db", "Ab", "Eb", "Bb"):
+            for hand, base in (("R", 60), ("L", 36)):
+                p = _scale(base + TONIC[name], 2)
+                for seq in (p, p[::-1]):
+                    f = _fing(gui, seq, hand)
+                    with self.subTest(key=name, hand=hand):
+                        self.assertTrue(all(c != "1" or (q % 12) not in (1, 3, 6, 8, 10) for c, q in zip(f, seq)), f)
+
+    def test_minor_and_partial_scales_are_left_to_the_general_rules(self):
+        gui = _gui()
+        a_minor = [69, 71, 72, 74, 76, 77, 79, 81]              # A natural minor: no thumb table is applied
+        d_to_d = [62, 64, 65, 67, 69, 71, 72, 74]               # C major notes, but not starting or ending on C
+        for hand in ("R", "L"):
+            for p in (a_minor, a_minor[::-1], d_to_d, d_to_d[::-1]):
+                on = _fing(gui, p, hand)
+                saved = gui._FP_W["scale_thumb"]
+                try:
+                    gui._FP_W["scale_thumb"] = 0.0
+                    off = _fing(gui, p, hand)
+                finally:
+                    gui._FP_W["scale_thumb"] = saved
+                self.assertEqual(on, off)
 
     def test_thumb_gaps_add_up_to_seven_in_a_long_scale(self):
         gui = _gui()

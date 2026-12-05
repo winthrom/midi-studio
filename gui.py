@@ -17873,7 +17873,16 @@ _FP_SPAN = {
 _FP_W = dict(stretch=2.0, small=1.0, small_nt=2.0, large=1.0, large_nt=2.0, poschg_full=2.0, poschg_half=1.0, poschg_size=1.0,
              weak=1.0, f345=1.0, f34=1.0, f4black=1.0, thumb_black=1.0, thumb_black_w=2.0, five_black_w=2.0, thumb_pass=1.0,
              thumb_pass_wb=3.0, same_finger=60.0, chord_shape=2.0, cross_adj={2: 2.5, 3: -2.0, 4: 1.0, 5: 0.0},
-             scale_gap=6.0, scale_mono=3.0)   # v22ze-289: the last two are the scale-run rules (see _fp_search)
+             scale_gap=6.0, scale_mono=3.0, scale_thumb=20.0)   # v22ze-289: scale_gap, scale_mono are the scale-run rules (see _fp_search)
+# v22ze-342: where the thumb goes in each major scale, as pitch classes (C = 0), for the right and the left hand.  Standard graded-exam
+# fingering (ABRSM Piano Scales & Arpeggios): the thumbs fall on the tonic and 4th degree in C G D A E B (right hand) and on the tonic
+# and 5th in C G D A E F (left hand).  Right hand: F and C in F and D flat, C and F in B flat and A flat, F and C in E flat.  Left hand:
+# F and C in D flat, C and G in A flat, G and D in E flat, D and A in B flat; B major both hands B and E; F sharp (G flat) both hands B
+# and E sharp.  Used only for a run that is a whole major scale (see _fp_search).
+_SCALE_THUMBS = {0: ((0, 5), (0, 7)), 7: ((7, 0), (7, 2)), 2: ((2, 7), (2, 9)), 9: ((9, 2), (9, 4)), 4: ((4, 9), (4, 11)),
+                 11: ((11, 4), (11, 4)), 5: ((5, 0), (5, 0)), 10: ((0, 5), (2, 9)), 3: ((5, 0), (7, 2)), 8: ((0, 5), (0, 7)),
+                 1: ((5, 0), (5, 0)), 6: ((11, 5), (11, 5))}
+_MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
 
 
 def _fp_d(fa, fb, qa, qb):
@@ -18009,7 +18018,49 @@ def _fp_search(events, hand):
                     d0 = ev[i - 1][0][1] - ev[i - 2][0][1]
                     if d0 * d1 < 0 or (abs(d0) == 1 and abs(d1) == 1):
                         ok_run[i] = False
-    prev = {(A, 0, 0, 0): intra(0, A) for A in cands[0]}
+    # v22ze-342: a run that is a whole major scale (seven different notes of one key, starting or ending on its tonic) has its thumbs
+    # put where the textbook puts them (_SCALE_THUMBS).  The first and last note of the run are left to the other rules (a left
+    # hand scale going up starts on 5, a right hand one on 1).  Natural minor, chromatic and partial scales are not touched.
+    thumb_req = [None] * n_ev
+    fin_req = [None] * n_ev
+    i = 1
+    while i < n_ev:
+        if not ok_run[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n_ev and ok_run[j + 1]:
+            j += 1
+        idx = list(range(i - 1, j + 1))   # the run: notes i-1 .. j
+        pcs = {ev[k][0][1] % 12 for k in idx}
+        tonic = next((t for t in range(12) if pcs == {(t + st) % 12 for st in _MAJOR_STEPS}), None)
+        if tonic is not None and tonic in _SCALE_THUMBS and tonic in (ev[idx[0]][0][1] % 12, ev[idx[-1]][0][1] % 12):
+            tset = _SCALE_THUMBS[tonic][0 if hand == "R" else 1]
+            for k in idx[1:-1]:
+                thumb_req[k] = (ev[k][0][1] % 12) in tset
+            # the fingers between the thumbs: 2, 3 (4) after a thumb when the scale rises in q (right hand up, left hand down), and
+            # (4) 3, 2 before the next thumb when it falls; the notes before the first and after the last thumb continue the pattern
+            # (two thumbs a 3 or 4 apart tell the length of the blocks; they always add up to 7 over a whole octave)
+            thumbs = [k for k in idx[1:-1] if thumb_req[k]]
+            asc = ev[idx[-1]][0][0] > ev[idx[0]][0][0]
+            gaps = [b2 - a2 for a2, b2 in zip(thumbs, thumbs[1:])]
+            if len(thumbs) >= 2 and all(g in (3, 4) for g in gaps) and all(a2 + b2 == 7 for a2, b2 in zip(gaps, gaps[1:])):
+                last_in = idx[-1]
+                first_in = idx[0]
+                for t1, t2 in zip(thumbs, thumbs[1:]):
+                    for m in range(1, t2 - t1):
+                        fin_req[t1 + m if asc else t2 - m] = m + 1
+                g_lead = 7 - gaps[0]
+                for m in range(1, g_lead):
+                    if thumbs[0] - m >= first_in:
+                        fin_req[thumbs[0] - m] = (g_lead - m + 1) if asc else (m + 1)
+                g_trail = 7 - gaps[-1]
+                for m in range(1, g_trail):
+                    if thumbs[-1] + m <= last_in:
+                        fin_req[thumbs[-1] + m] = (m + 1) if asc else (g_trail - m + 1)
+        i = j + 1
+    prev = {(A, 0, 0, 0): intra(0, A) + (_FP_W["scale_thumb"] if fin_req[0] is not None and A[-1] != fin_req[0] else 0.0)
+            for A in cands[0]}   # v22ze-342: the first note of a whole-scale run too
     back = [None]
     for i in range(1, n_ev):
         qk, pk = ev[i][-1]   # the outer note of the chord: right hand top, left hand bottom
@@ -18023,6 +18074,10 @@ def _fp_search(events, hand):
                 if fpp:
                     qh, ph = ev[i - 2][-1]
                     c += _fp_triple(fpp, fj, f, qh, qj, qk, black(ph), black(pj), black(pk))
+                if thumb_req[i] is not None and (f == 1) != thumb_req[i]:
+                    c += _FP_W["scale_thumb"]   # v22ze-342: the textbook thumb places of this major scale
+                if fin_req[i] is not None and f != fin_req[i]:
+                    c += _FP_W["scale_thumb"]
                 ln = 0   # v22ze-289: gp = notes since the last thumb in this scale run (0 = none yet), lgp = the gap before it
                 if ok_run[i] and fj != 1 and f != 1 and (f - fj) * (qk - qj) < 0:
                     c += _FP_W["scale_mono"]   # between thumb crossings the fingers follow the direction of the scale
