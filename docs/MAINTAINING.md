@@ -287,6 +287,10 @@ To do:
   same output at 12 and 15). Variants tried on HANNDS so far: 10 (follow modes 1 and 2; reach in four settings; reach with the other
   hand busy at 12 and 15; a stranded-note rule (only 1.2 and 0.1 per cent, about half of its HANNDS moves wrong); an octave-together
   rule that made things much worse because people often split an octave between the hands). The even-numbered files are untouched.
+- v22ze-346 `_fingering(..., octaves=True)`: octave pairs numbered 1 and 5 (right: thumb low, little finger high; left: the reverse).
+  Off by default, so the score is unchanged. The PIG development half showed octave pairs are 6.3 per cent of all notes and were the
+  whole of the 'no number' gap; annotators wrote 1 and 5 on 81.5 per cent of 1,563 pairs (4 for 5 most of the rest, about the same on
+  white and black keys, so no colour rule). PIG variant count so far (fingering, development half): see the PIG rules above, plus 1.
 - Check why Separate Hands put three stray notes in the right hand of the Revolutionary Etude (Octave Lines may
   already cover it).
 - Undecided: a notation-only option that draws each note at the beat and keeps the real sounding length underneath, for

@@ -18129,7 +18129,7 @@ def _fp_search(events, hand):
     return [{p: seq[i][k] for k, (_q, p) in enumerate(ev[i])} for i in range(n_ev)]
 
 
-def _fingering(song, rh_i, lh_i):
+def _fingering(song, rh_i, lh_i, octaves=False):
     """v22ze-272: suggested fingers for both hands.  Returns {id(note): (finger, matters, "R"/"L")}.  Looks only: no
     note is changed.  A gap of a beat or more starts a new passage.  Chords of 1-5 notes are fingered together with the
     notes around them (_fp_search); more than five notes in one hand gets no fingers.  "matters" (the numbers worth
@@ -18167,6 +18167,10 @@ def _fingering(song, rh_i, lh_i):
                         matter = True   # the thumb passes under, or a finger over the thumb
                 prev_key = (key_p, r[key_p])
                 if len(ps) == 2 and ps[1] - ps[0] == 12:   # v22ze-290: an octave pair is always 1 and 5: no numbers
+                    if octaves:   # v22ze-346: on request, give the pair its 1 and 5 (the measuring script asks)
+                        f_lo, f_hi = (1, 5) if hand == "R" else (5, 1)
+                        for x in g:
+                            out[id(x)] = (f_lo if x.pitch == ps[0] else f_hi, matter, hand)
                     continue
                 for x in g:
                     out[id(x)] = (r[x.pitch], matter, hand)
