@@ -269,6 +269,17 @@ To do:
   no numbers. Separate Hands and Fix Chords still count six notes as too many for one hand (their limit is five). Source:
   timbreandorchestration.org Keyboard introduction; Spanswick, Piano Professional 49 (2018). Not from PIG. Idea from the Revolutionary Etude: a figure repeated in a sequence should take the same fingering (the
   composer writes 4/1 patterns); an earlier chord-repeat test showed no PIG gain, so test on the Etude first.
+- Separate Hands (v22ze-344): `_FC_OPTS["hands"]` now starts at 1, follow the hands everywhere (`_hand_follow`, a Kalman filter
+  on each hand's position; idea from HANNDS, github.com/cemfi/hannds, MIT, Copyright (c) 2017 cemfi). Measured on HANNDS (122 piano
+  MIDI files, a "Rechts" and a "Links" track each; the data stays outside the repository, in ~/hannds-data): the same hand as the
+  human marking on the odd-numbered files (61 pieces, 167,610 notes): pitch and reach 85.8 per cent, follow everywhere 93.0,
+  follow where it looks wrong about 88. Split of the odd half by a seeded shuffle (seed 20261205): set A 31 pieces (86.6 -> 93.7),
+  set B 30 pieces (84.6 -> 91.9); the spread by chance is about 1 point. Two variants tried (modes 1 and 2). The even-numbered files
+  are untouched: run them once, when Separate Hands is frozen (`bash ~/midi-studio-tools/hannds_run.sh even`). The follow code dates
+  from v22ze-251 and may have been looked at against HANNDS then, so set B is not a fully clean check. The scorer and the
+  run script live outside the repository. Known weak case: a made-up piece with a climbing left-hand pattern scored slightly
+  worse with follow than without. Auto-Correct Score still uses only the "where it looks wrong" step. Next: study the remaining
+  errors (about 6 per cent on set A).
 - Check why Separate Hands put three stray notes in the right hand of the Revolutionary Etude (Octave Lines may
   already cover it).
 - Undecided: a notation-only option that draws each note at the beat and keeps the real sounding length underneath, for

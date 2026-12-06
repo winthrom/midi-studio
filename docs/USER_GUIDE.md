@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v343
+subtitle: For MIDI Studio 0.4.3-dev v344
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -344,7 +344,7 @@ Press **Run**. When it is done, the program shows the same report as **Compare w
 - It asks two questions about the player's hand:
     - **Widest stretch of one hand**, in semitones (a semitone is the distance between neighbouring piano keys; 12 is one octave). The standard value is **12**. It can be raised for large hands (up to 30) or lowered for small hands such as a child's (down to 6).
     - **Most notes one hand plays at once.** The standard value is **5**, one per finger. It cannot go above 5. Lower it if a hand is injured, for example to 4, or to 1 for one finger.
-- It decides by pitch and by how far a hand can reach.
+- **It follows the hands.** By default it tracks where each hand has been from note to note, as well as pitch and reach (an idea from the HANNDS data set, github.com/cemfi/hannds, MIT licence). On the odd-numbered half of the HANNDS files (61 pieces whose right and left hands were marked by people) about 93 notes in 100 ended up in the same hand as the person's marking, against about 86 with pitch and reach alone. The window still lets you choose pitch and reach only, or follow only where the split looks wrong. Your choice is not remembered the next time you start the program.
 - **Chords of more than five notes, or too wide.** No hand has six fingers. When the split is finished, the program tells you how many measures hold chords one hand of that size cannot play, and **asks whether to open Fix Chords**.
 - **It does not change how the music sounds.** Every note keeps its original start, length and loudness. Pedal markings are kept. Other instruments in the file, such as drums and bass, are left exactly as they were. Only the piano part is split.
 - If the file is already on two staffs, the program asks before splitting it again.

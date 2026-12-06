@@ -17553,7 +17553,7 @@ import copy as _copy
 
 
 # v22ze-171: chord thinning (used by Edit > Fix Chords...)
-_FC_OPTS = {"thumb": True, "hands": 0}   # v22ze-258: hands 0 standard, 1 follow everywhere, 2 follow where it looks wrong
+_FC_OPTS = {"thumb": True, "hands": 1}   # v22ze-258: hands 0 pitch and reach, 1 follow everywhere, 2 follow where it looks wrong; v22ze-344: 1 is the default
 _FC_OPTS_UNUSED = None   # v22ze-249: Fix Chords option "thumb on two neighbouring keys"
 _WHITE_PC = {0, 2, 4, 5, 7, 9, 11}
 
@@ -23334,13 +23334,13 @@ class MidisoftStudio:
                      font=("TkDefaultFont", 8), justify=tk.LEFT).grid(row=7, column=0, columnspan=2, padx=16, sticky="w")
         else:
             thumb_var = None
-            hands_var = tk.IntVar(value=int(_FC_OPTS.get("hands", 0)))   # v22ze-258
+            hands_var = tk.IntVar(value=int(_FC_OPTS.get("hands", 1)))   # v22ze-258, 344
             hf = tk.LabelFrame(body, text=" How to decide the hands ", bg=BG, fg=FG,
                                font=("TkDefaultFont", 9), padx=10, pady=4)
             hf.grid(row=5, column=0, columnspan=2, padx=16, pady=(10, 0), sticky="we")
-            for _v, _t in ((0, "Standard: by pitch and reach"),
-                           (1, "Follow the hands everywhere (new, try it and compare)"),
-                           (2, "Standard, and follow the hands where the split looks wrong (new)")):
+            for _v, _t in ((1, "Follow the hands (standard now)"),
+                           (0, "By pitch and reach only (the older way)"),
+                           (2, "By pitch and reach, and follow the hands where the split looks wrong")):
                 tk.Radiobutton(hf, text=_t, value=_v, variable=hands_var, bg=BG, fg=FG, selectcolor="#21262d",
                                activebackground=BG, activeforeground=FG, anchor="w").pack(anchor="w")
             tk.Label(hf, text="Follow the hands tracks where each hand is from note to note.  Idea from HANNDS\n"
@@ -23589,7 +23589,7 @@ class MidisoftStudio:
             # v22ze-137: keep every note's original start/length/velocity
             # and every other instrument; only decide RH/LH.
             result = self.song.rationalize_keep_audio(params=params)
-            _mode = int(_FC_OPTS.get("hands", 0))   # v22ze-258
+            _mode = int(_FC_OPTS.get("hands", 1))   # v22ze-258, 344
             if _mode in (1, 2):
                 _ri, _li = _hand_tracks(result)
                 if _ri is not None and _li is not None:
