@@ -280,6 +280,13 @@ To do:
   run script live outside the repository. Known weak case: a made-up piece with a climbing left-hand pattern scored slightly
   worse with follow than without. Auto-Correct Score still uses only the "where it looks wrong" step. Next: study the remaining
   errors (about 6 per cent on set A).
+- Separate Hands choice 3 (v22ze-345, `_hand_reach_apply`): follow, then keep each hand within the stretch. HANNDS (stretch 12): mistakes
+  6,289 -> 5,985 on set A (4.8 per cent removed), 5,475 -> 5,150 on set B (5.9 per cent; 95 per cent range over pieces 2.3-7.4 and 2.7-11.5);
+  at stretch 15 about 3.5 per cent. It made one real piece (a hand-corrected Liszt Ave Maria arrangement) worse: 34 -> 56 mistakes at
+  stretch 15, because many left-hand sweeps wider than a hand are what the player wants. Plain follow ignores the stretch setting (the
+  same output at 12 and 15). Variants tried on HANNDS so far: 10 (follow modes 1 and 2; reach in four settings; reach with the other
+  hand busy at 12 and 15; a stranded-note rule (only 1.2 and 0.1 per cent, about half of its HANNDS moves wrong); an octave-together
+  rule that made things much worse because people often split an octave between the hands). The even-numbered files are untouched.
 - Check why Separate Hands put three stray notes in the right hand of the Revolutionary Etude (Octave Lines may
   already cover it).
 - Undecided: a notation-only option that draws each note at the beat and keeps the real sounding length underneath, for

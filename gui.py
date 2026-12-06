@@ -18408,6 +18408,43 @@ def _hand_follow_apply(song, rh_i, lh_i, near=None):
     return _easy_apply(song, plan, lambda e: True)
 
 
+def _hand_reach_apply(song, rh_i, lh_i, span=12):
+    """v22ze-345: after the follow step, keep each hand within its reach.  In time order, a note moves to the other hand when its own
+    hand's notes within half a beat either side (with it) span more than `span` semitones, it is that hand's outermost note towards the
+    other hand (right hand: lowest, left hand: highest), the other hand has notes in the same window, and the other hand with it
+    stays within `span`.  Reach is the stretch setting of the Separate Hands window (the Parncutt model's maximum span).  Staff only.
+    Returns notes moved."""
+    import bisect as _bs
+    tpb = float(song.ticks_per_beat)
+    heads = []
+    for ti in (rh_i, lh_i):
+        for n in song.tracks[ti].notes:
+            if getattr(n, "articulation", "") == "tie_continuation":
+                continue
+            heads.append([n.tick, n.pitch, 0 if ti == rh_i else 1, ti, n])
+    heads.sort(key=lambda x: (x[0], x[1]))
+    ticks = [h[0] for h in heads]
+    win = int(tpb / 2)
+    for h in heads:
+        lo = _bs.bisect_left(ticks, h[0] - win)
+        hi = _bs.bisect_right(ticks, h[0] + win)
+        mine = [x[1] for x in heads[lo:hi] if x[2] == h[2]]
+        if max(mine) - min(mine) <= span:
+            continue
+        if not ((h[1] == min(mine)) if h[2] == 0 else (h[1] == max(mine))):
+            continue
+        other = [x[1] for x in heads[lo:hi] if x[2] != h[2]]
+        if not other:
+            continue
+        both = other + [h[1]]
+        if max(both) - min(both) <= span:
+            h[2] = 1 - h[2]
+    fig = [(h[3], h[4]) for h in heads if h[2] == 0]
+    mel = [(h[3], h[4]) for h in heads if h[2] == 1]
+    plan = [{"figure": fig, "melody": mel, "fig_hand": rh_i, "mel_hand": lh_i}]
+    return _easy_apply(song, plan, lambda e: True)
+
+
 def _thin_hand_chord(pitches, hand, max_notes, max_span):
     """Return the set of pitches to leave out so one hand can play the chord.
     hand 'R': the top note is kept (melody); hand 'L': the bottom note is kept (bass)."""
@@ -23340,11 +23377,13 @@ class MidisoftStudio:
             hf.grid(row=5, column=0, columnspan=2, padx=16, pady=(10, 0), sticky="we")
             for _v, _t in ((1, "Follow the hands (standard now)"),
                            (0, "By pitch and reach only (the older way)"),
-                           (2, "By pitch and reach, and follow the hands where the split looks wrong")):
+                           (2, "By pitch and reach, and follow the hands where the split looks wrong"),
+                           (3, "Follow the hands, and keep each hand within its reach (new, try it)")):
                 tk.Radiobutton(hf, text=_t, value=_v, variable=hands_var, bg=BG, fg=FG, selectcolor="#21262d",
                                activebackground=BG, activeforeground=FG, anchor="w").pack(anchor="w")
             tk.Label(hf, text="Follow the hands tracks where each hand is from note to note.  Idea from HANNDS\n"
-                     "(github.com/cemfi/hannds, MIT licence).  Edit > Undo takes it back.", bg=BG, fg=MUTED,
+                     "(github.com/cemfi/hannds, MIT licence).  The stretch above is used by \'pitch and reach\' and \'within its reach\',\n"
+                     "not by plain follow.  Edit > Undo takes it back.", bg=BG, fg=MUTED,
                      font=("TkDefaultFont", 8), justify=tk.LEFT).pack(anchor="w", pady=(4, 0))
         bs = dict(relief=tk.FLAT, padx=14, pady=5, bg="#21262d", fg=FG,
                   activebackground="#30363d", activeforeground=FG)
@@ -23590,10 +23629,12 @@ class MidisoftStudio:
             # and every other instrument; only decide RH/LH.
             result = self.song.rationalize_keep_audio(params=params)
             _mode = int(_FC_OPTS.get("hands", 1))   # v22ze-258, 344
-            if _mode in (1, 2):
+            if _mode in (1, 2, 3):
                 _ri, _li = _hand_tracks(result)
                 if _ri is not None and _li is not None:
                     _hand_follow_apply(result, _ri, _li, near=(_hand_suspects(result, _ri, _li) if _mode == 2 else None))
+                    if _mode == 3:   # v22ze-345
+                        _hand_reach_apply(result, _ri, _li, span=int(_hand_opts[0]))
             after = _copy.deepcopy(result.tracks)
             after_map = _copy.deepcopy(result.rationalized_measure_map)
             action = RationalizationAction(
