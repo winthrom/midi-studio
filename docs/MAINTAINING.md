@@ -565,6 +565,8 @@ a recording, services such as pianotomidi.app exist (paid, closed, no API, uploa
 
 ### Fingering trial 347 (idea 2026-12-07; after PIG, none of it tuned on PIG)
 
+BUILT in v22ze-347 (all off by default; the PIG figures for 346 still describe the default): `_FP_SPAN_NOW`, `_fp_set_hand`, `_FP_OPTS`, `_fp_octave14`, constants `_OCT14_LOW = 43` (below G2) and `_OCT14_LOUD = 88`, both the author's judgement; the dialog shows them under 'Trial settings'. Not done: tying the hand size to the Separate Hands stretch setting; a right-hand version of the octave idea; scaling `_fp_shape` (the textbook chord shapes use fixed spans). The ideas below are the original notes.
+
 Three optional parts, each off by default and judged by ear on real pieces. (1) Hand size: scale the span table (_FP_SPAN)
 by a factor for a small hand; Parncutt et al. (1997) say the table is for an average adult male pianist and give about
 0.9 as an example for smaller hands, and nothing for larger. Possibly tie it to the stretch setting of Separate Hands,

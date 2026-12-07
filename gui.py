@@ -17870,6 +17870,32 @@ _FP_SPAN = {
     (2, 3): (1, 1, 1, 2, 3, 5), (2, 4): (1, 1, 3, 4, 5, 7), (2, 5): (2, 2, 5, 6, 8, 10),
     (3, 4): (1, 1, 1, 2, 2, 4), (3, 5): (1, 1, 3, 4, 5, 6), (4, 5): (1, 1, 1, 2, 2, 4),
 }
+# v22ze-347: hand size.  Parncutt et al. (1997) give the span table for an average adult male pianist and say it "might be adjusted for
+# smaller hands simply by multiplying all values by about 0.9"; they give no example for larger hands, so 1.1 is our own mirror of that.
+# _FP_SPAN stays as published; _FP_SPAN_NOW is the table the search uses.  Trial settings: off unless the person chooses them.
+_FP_SPAN_NOW = dict(_FP_SPAN)
+_FP_HAND_SCALES = (0.9, 1.0, 1.1)   # smaller, average (standard), larger
+_FP_OPTS = {"hand": 1.0, "oct14": False, "oct14_loud": False}
+_OCT14_LOW = 43     # the author's judgement, from nothing published: a left-hand octave whose lower note is below G2 ...
+_OCT14_LOUD = 88    # ... and, if asked, only when it is played at this MIDI velocity or louder (about forte)
+
+
+def _fp_set_hand(scale):
+    """v22ze-347: use the span table for a hand `scale` times the average (1.0 is the published table)."""
+    _FP_OPTS["hand"] = float(scale)
+    for k, v in _FP_SPAN.items():
+        _FP_SPAN_NOW[k] = tuple(x * float(scale) for x in v) if abs(float(scale) - 1.0) > 1e-9 else v
+
+
+def _fp_octave14(hand, low_pitch, g):
+    """v22ze-347 (optional): does this left-hand octave pair take the thumb and the fourth finger?  See _OCT14_LOW and _OCT14_LOUD."""
+    if hand != "L" or not _FP_OPTS.get("oct14") or low_pitch >= _OCT14_LOW:
+        return False
+    if _FP_OPTS.get("oct14_loud") and max(x.velocity for x in g) < _OCT14_LOUD:
+        return False
+    return True
+
+
 _FP_W = dict(stretch=2.0, small=1.0, small_nt=2.0, large=1.0, large_nt=2.0, poschg_full=2.0, poschg_half=1.0, poschg_size=1.0,
              weak=1.0, f345=1.0, f34=1.0, f4black=1.0, thumb_black=1.0, thumb_black_w=2.0, five_black_w=2.0, thumb_pass=1.0,
              thumb_pass_wb=3.0, same_finger=60.0, chord_shape=2.0, cross_adj={2: 2.5, 3: -2.0, 4: 1.0, 5: 0.0},
@@ -17896,7 +17922,7 @@ def _fp_pair(fa, fb, qa, qb, ba, bb, intra):
     if fa == fb:
         return 0.0 if qa == qb else w["same_finger"]
     lo, hi = (fa, fb) if fa < fb else (fb, fa)
-    _mnp, mnc, mnr, mxr, mxc, _mxp = _FP_SPAN[(lo, hi)]
+    _mnp, mnc, mnr, mxr, mxc, _mxp = _FP_SPAN_NOW[(lo, hi)]
     d = _fp_d(fa, fb, qa, qb)
     c = 0.0
     if d > mxc:
@@ -17953,7 +17979,7 @@ def _fp_triple(fa, fb, fc, qa, qb, qc, ba, bb, bc):
         c += w["f4black"]
     if fa != fc:
         lo, hi = (fa, fc) if fa < fc else (fc, fa)
-        mnp, mnc, _mnr, _mxr, mxc, mxp = _FP_SPAN[(lo, hi)]
+        mnp, mnc, _mnr, _mxr, mxc, mxp = _FP_SPAN_NOW[(lo, hi)]
         d = _fp_d(fa, fc, qa, qc)
         if d > mxp or d < mnp:
             c += w["poschg_full"] if (fb == 1 and min(qa, qc) < qb < max(qa, qc)) else w["poschg_half"]
@@ -18167,10 +18193,11 @@ def _fingering(song, rh_i, lh_i, octaves=False):
                         matter = True   # the thumb passes under, or a finger over the thumb
                 prev_key = (key_p, r[key_p])
                 if len(ps) == 2 and ps[1] - ps[0] == 12:   # v22ze-290: an octave pair is always 1 and 5: no numbers
-                    if octaves:   # v22ze-346: on request, give the pair its 1 and 5 (the measuring script asks)
-                        f_lo, f_hi = (1, 5) if hand == "R" else (5, 1)
+                    o14 = _fp_octave14(hand, ps[0], g)   # v22ze-347: optional low left-hand octave, thumb and fourth finger
+                    if octaves or o14:   # v22ze-346: on request, give the pair its 1 and 5 (the measuring script asks)
+                        f_lo, f_hi = (1, 5) if hand == "R" else ((4, 1) if o14 else (5, 1))
                         for x in g:
-                            out[id(x)] = (f_lo if x.pitch == ps[0] else f_hi, matter, hand)
+                            out[id(x)] = (f_lo if x.pitch == ps[0] else f_hi, matter or o14, hand)
                     continue
                 for x in g:
                     out[id(x)] = (r[x.pitch], matter, hand)
@@ -18213,7 +18240,7 @@ def _fingering_cached(song):
     if rh_i is None or lh_i is None:
         return {}
     key = (id(song), rh_i, lh_i, tuple(len(t.notes) for t in song.tracks),
-           sum(n.tick + n.pitch for t in song.tracks for n in t.notes))
+           sum(n.tick + n.pitch for t in song.tracks for n in t.notes), tuple(sorted(_FP_OPTS.items())))   # v22ze-347: and the trial settings
     if _FING_CACHE["key"] != key:
         _FING_CACHE["map"] = _fingering(song, rh_i, lh_i)
         _FING_CACHE["key"] = key
@@ -25616,6 +25643,32 @@ class MidisoftStudio:
             _FINGER_MODE_LY[0] = self._finger_mode   # v22ze-266b: the print follows this choice
             self._soft_redraw()
         mode.trace_add("write", _set)
+        # v22ze-347: trial settings, not remembered between runs
+        tk.Label(dlg, text="Trial settings (off unless you choose them; not saved):", bg=BG, fg=MUTED, anchor="w").pack(fill="x", padx=12, pady=(10, 0))
+        _hs_now = min(range(3), key=lambda i: abs(_FP_HAND_SCALES[i] - float(_FP_OPTS.get("hand", 1.0))))
+        hs_var = tk.IntVar(value=_hs_now)
+        for v_, t_ in ((0, "Smaller hand (spans x 0.9, the example in Parncutt et al.)"), (1, "Average hand (standard)"),
+                       (2, "Larger hand (spans x 1.1, our own estimate)")):
+            tk.Radiobutton(dlg, text=t_, value=v_, variable=hs_var, bg=BG, fg=FG, selectcolor="#21262d",
+                           activebackground=BG, activeforeground=FG, anchor="w", justify="left",
+                           wraplength=440).pack(fill="x", padx=16)
+        o14_var = tk.BooleanVar(value=bool(_FP_OPTS.get("oct14")))
+        loud_var = tk.BooleanVar(value=bool(_FP_OPTS.get("oct14_loud")))
+        tk.Checkbutton(dlg, text="Low left-hand octaves: thumb and fourth finger (author's judgement)", variable=o14_var, bg=BG, fg=FG,
+                       selectcolor="#21262d", activebackground=BG, activeforeground=FG, anchor="w", justify="left",
+                       wraplength=440).pack(fill="x", padx=16, pady=(6, 0))
+        tk.Checkbutton(dlg, text="  ...only where they are played loudly", variable=loud_var, bg=BG, fg=FG,
+                       selectcolor="#21262d", activebackground=BG, activeforeground=FG, anchor="w", justify="left",
+                       wraplength=440).pack(fill="x", padx=16)
+
+        def _trial(*_x):
+            _fp_set_hand(_FP_HAND_SCALES[int(hs_var.get())])
+            _FP_OPTS["oct14"] = bool(o14_var.get())
+            _FP_OPTS["oct14_loud"] = bool(loud_var.get())
+            self._soft_redraw()
+        hs_var.trace_add("write", _trial)
+        o14_var.trace_add("write", _trial)
+        loud_var.trace_add("write", _trial)
         _frow = tk.Frame(dlg, bg="#0d1117")   # v22ze-286
         _frow.pack(pady=(8, 10))
         tk.Button(_frow, text="Close", command=dlg.destroy, bg="#21262d", fg="white", relief=tk.FLAT,

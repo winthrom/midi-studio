@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v346
+subtitle: For MIDI Studio 0.4.3-dev v347
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -458,7 +458,7 @@ The **Playing** menu holds tools that help a person play or read the music. Like
 - It is a suggestion. Some octave runs are meant for one hand (virtuoso octave passages, for example), so apply it only where you want it.
 - It needs the music in two hand parts. If the file is not split, the program tells you to run **Separate Hands** first.
 - The lines it finds start selected. To choose your own stretch, select notes on the Score and press **Look again**: the window then offers the octave pairs in your selection, at any speed and any length, even where the other hand is busy. Clear the selection and press Look again to go back to the whole piece.
-- Fingering Numbers does not number an octave pair: it is always the thumb and the little finger.
+- Fingering Numbers does not number an octave pair: it is always the thumb and the little finger. (One trial setting numbers low left-hand octaves 1 and 4; see [Fingering Numbers](#fingering-numbers).)
 
 ## Fingering Numbers
 
@@ -472,6 +472,7 @@ Things to know:
 
 - **It starts Off for every file you open.** The setting is not saved in the file.
 - **It cannot be edited note by note.** It is on or off, nothing else.
+- **Trial settings (off unless you choose them; not remembered).** *Hand size:* the table of how far each pair of fingers can stretch is the one published by Parncutt and his colleagues for an average adult male hand, who say it can be multiplied by about 0.9 for smaller hands. **Smaller hand** does that; **Larger hand** multiplies by 1.1, which is our own estimate, not theirs. The setting changes which fingers the search prefers for wide stretches and chords. *Low left-hand octaves:* an octave in the left hand whose lower note is below G2 is then numbered 4 and 1 instead of being left without numbers, optionally only where it is played loudly (MIDI velocity 88 or more). Both limits are the author's own judgement, not taken from a published source, and many files carry only one default loudness. None of these settings was tuned on any data set. Try them on your own music and trust your own hand.
 - **The thumb can play two keys.** In a wide chord, or a chord of six notes, the thumb may cover two neighbouring keys of the same colour (two white keys or two black keys, never one of each). Both notes are then marked 1. This is written in the Keyboard chapter at timbreandorchestration.org and by Melanie Spanswick (Piano Professional 49, 2018), not worked out from the PIG data. A chord of seven or more notes still gets no numbers.
 - **It is a suggestion from the notes alone,** not a teacher's fingering. It follows common rules: the thumb passes under the fingers going away from it, and the fingers cross over the thumb coming back, mirrored for the left hand. The thumb passes under finger 3 in preference to finger 4, and two different keys played close together are not given the same finger.
 - **How it is worked out.** The program looks for the easiest fingering of the whole passage, not note by note, using the published cost rules of Parncutt, Sloboda, Clarke, Raekallio and Desain ("An ergonomic model of keyboard fingering for melodic fragments", Music Perception 14, 1997), plus the usual textbook fingerings for chords and for the twelve major scales (two octaves, both hands, both directions). Minor scales and other runs follow the general rules and have not been checked against a textbook. It was compared with pianists' fingerings in the PIG data set (Nakamura, Saito and Yoshii, "Statistical Learning and Estimation of Piano Fingering", Information Sciences 517, 2020), used with the authors' permission for evaluation only. That data is not part of this program.
