@@ -18921,6 +18921,111 @@ def _thin_plan(song, rh_i, lh_i, max_notes, max_span, win=20, avoid_rolls=False)
     return plan
 
 
+def _soften_entry(e, song, max_notes, max_span):   # v22ze-348
+    """Where a chord needs notes left out, leave out the softest ones.  Changes the plan entry e in place; returns True if it did.
+    Never the top note of the right hand or the bottom note of the left (the melody and the bass).  Moving a note to the other hand loses
+    nothing, so the fewest lost notes come first, then the least loudness lost.  Only when the notes differ in loudness; if they are all
+    the same (a file with one default loudness) the usual rule stays."""
+    if e.get("kind") != "chord" or "delete" not in e["actions"].values():
+        return False
+    ps = sorted(e["ps"])
+    if len(ps) > 12:
+        return False
+    hand = e["hand"]
+    look = {}
+    for n in song.tracks[e["ti"]].notes:
+        look[(n.tick, n.pitch)] = n.velocity
+    vel = {}
+    for p in ps:
+        vs = [look.get((t, p)) for t in e["keys"].get(p, [])]
+        vs = [v for v in vs if v is not None]
+        vel[p] = max(vs) if vs else 64
+    if len(set(vel.values())) < 2:
+        return False
+    anchor = ps[-1] if hand == "R" else ps[0]
+    other_hand = "L" if hand == "R" else "R"
+    other = set(e.get("other_ps") or ())
+
+    def _cost(R):
+        kept = [p for p in ps if p not in R]
+        if _thin_hand_chord(kept, hand, max_notes, max_span):
+            return None
+        cur = set(other)
+        acts = {}
+        for p in sorted(R):
+            if p in cur:
+                acts[p] = "delete"
+                continue
+            cand = cur | {p}
+            if _fits_n(sorted(cand), other_hand, max_notes) and max(cand) - min(cand) <= max_span:
+                acts[p] = "move"
+                cur = cand
+            else:
+                acts[p] = "delete"
+        lost = [p for p, a in acts.items() if a == "delete" and p not in other]
+        return (len(lost), sum(vel[p] for p in lost)), acts
+
+    base = _cost(set(e["rem"]))
+    best = base
+    others = [p for p in ps if p != anchor]
+    for mask in range(1, 1 << len(others)):
+        R = {others[i] for i in range(len(others)) if (mask >> i) & 1}
+        c = _cost(R)
+        if c is not None and (best is None or c[0] < best[0]):
+            best = c
+    if best is None or (base is not None and best[0] >= base[0]):
+        return False
+    e["rem"] = sorted(best[1])
+    e["actions"] = dict(best[1])
+    return True
+
+
+def _fix_chords_auto(song, rh_i, lh_i, max_notes, max_span, leave_out=True, rounds=2):   # v22ze-348
+    """Fix Chords without the window, the way a person does it by hand: fix all remaining, lock all changed, check again (a change can make
+    another chord too big), and once more.  Locked lines are remembered on the song (song._fc_finals), as in the window.
+    Returns a dict: moved, left_out, rolls, lines, skipped, still, rounds."""
+    try:
+        finals = song._fc_finals
+    except AttributeError:
+        finals = set()
+        try:
+            song._fc_finals = finals
+        except Exception:
+            pass
+    rep = dict(moved=0, left_out=0, rolls=0, lines=0, skipped=0, still=0, rounds=0)
+
+    def _open():
+        return [e for e in _thin_plan(song, rh_i, lh_i, max_notes, max_span, avoid_rolls=True)
+                if (e["ti"], e["tick"]) not in finals]
+    for _r in range(rounds):
+        todo = []
+        skipped = 0
+        for e in _open():
+            _soften_entry(e, song, max_notes, max_span)
+            if (not leave_out and e.get("kind") != "roll"
+                    and any(a == "delete" and p not in (e.get("other_ps") or ()) for p, a in e["actions"].items())):
+                skipped += 1
+                continue
+            todo.append(e)
+        rep["skipped"] = skipped
+        if not todo:
+            break
+        _thin_apply(song, todo, lambda x: True)
+        for e in todo:
+            finals.add((e["ti"], e["tick"]))
+            rep["lines"] += 1
+            if e.get("kind") == "roll":
+                rep["rolls"] += 1
+            for p, a in e["actions"].items():
+                if a == "move":
+                    rep["moved"] += len(e["keys"].get(p, []))
+                elif a == "delete" and p not in (e.get("other_ps") or ()):
+                    rep["left_out"] += len(e["keys"].get(p, []))
+        rep["rounds"] += 1
+    rep["still"] = len(_open())
+    return rep
+
+
 def _thin_apply(song, plan, include, rec=None):   # v22ze-204: rec collects removed/added/rolls
     """Edit song's tracks in place: apply every plan entry for which include(entry)
     is true.  'move' re-homes the note in the other hand's track; 'delete' removes it;
@@ -25741,7 +25846,7 @@ class MidisoftStudio:
     def _compare_original(self):   # v22ze-262
         self._show_compare()
 
-    def _auto_correct_score(self):   # v22ze-262
+    def _auto_correct_score(self):   # v22ze-262, 348
         old = getattr(self, "_auto_dlg", None)
         if old is not None and old.winfo_exists():
             old.lift(); return
@@ -25755,38 +25860,62 @@ class MidisoftStudio:
         dlg.title("Auto-Correct Score")
         dlg.configure(bg=BG)
         self._auto_dlg = dlg
-        tk.Label(dlg, text="Runs the repairs that change only the written score, one after the other. The sound "
-                           "stays as recorded, and one Undo puts everything back. When it is done it compares "
-                           "the result with the file you opened.",
+        tk.Label(dlg, text="Runs the repairs one after the other, then compares the result with the file you opened. One Undo puts "
+                           "everything back. The sound stays as recorded, except for notes left out of chords that no hand can "
+                           "play, if you tick that box.",
                  bg=BG, fg=MUTED, justify="left", wraplength=470).pack(padx=14, pady=(12, 8), anchor="w")
         v_sep = tk.BooleanVar(value=not two)
-        v_fix = tk.BooleanVar(value=False)
+        v_fix = tk.BooleanVar(value=True)
+        v_chords = tk.BooleanVar(value=True)
+        v_out = tk.BooleanVar(value=True)
         v_rsr = tk.BooleanVar(value=True)
+        span_var = tk.IntVar(value=int(getattr(self, "_auto_span", 12)))
+        notes_var = tk.IntVar(value=int(getattr(self, "_auto_notes", 5)))
         cb = dict(bg=BG, fg=FG, selectcolor="#21262d", activebackground=BG, activeforeground=FG, anchor="w",
                   justify="left", wraplength=450)
+        hand = tk.Frame(dlg, bg=BG)
+        hand.pack(fill="x", padx=18, pady=(0, 6))
+        tk.Label(hand, text="Widest stretch of one hand (semitones):", bg=BG, fg=FG).pack(side=tk.LEFT)
+        tk.Spinbox(hand, from_=6, to=30, width=3, textvariable=span_var).pack(side=tk.LEFT, padx=(4, 12))
+        tk.Label(hand, text="Most notes in one hand:", bg=BG, fg=FG).pack(side=tk.LEFT)
+        tk.Spinbox(hand, from_=2, to=5, width=2, textvariable=notes_var).pack(side=tk.LEFT, padx=4)
         c1 = tk.Checkbutton(dlg, text="Separate hands (right and left)" if not two else
                             "Separate hands (this file already has two hand parts)", variable=v_sep, **cb)
         c1.pack(fill="x", padx=18)
         if two:
             c1.config(state="disabled")
-        tk.Checkbutton(dlg, text="   and fix places where the split looks wrong (Follow the hands)", variable=v_fix,
-                       **cb).pack(fill="x", padx=18)
+        tk.Checkbutton(dlg, text="   and check the hands: fix places where the split looks wrong (Follow the hands); "
+                                 "also done when the file already has two hand parts", variable=v_fix, **cb).pack(fill="x", padx=18)
+        tk.Checkbutton(dlg, text="Fix chords that one hand cannot play (Fix Chords): fix all, lock the changed lines, check again, "
+                                 "and once more", variable=v_chords, **cb).pack(fill="x", padx=18)
+        tk.Checkbutton(dlg, text="   leave out a note that cannot move to the other hand, the softest first (this changes the sound)",
+                       variable=v_out, **cb).pack(fill="x", padx=18)
         tk.Checkbutton(dlg, text="Remove short rests (gaps shorter than a 16th note); marked notes are left alone",
                        variable=v_rsr, **cb).pack(fill="x", padx=18)
 
         def _go():
             sep, fix, rsr = bool(v_sep.get()) and not two, bool(v_fix.get()), bool(v_rsr.get())
+            try:
+                span = max(6, min(30, int(span_var.get())))
+            except Exception:
+                span = 12
+            try:
+                notes = max(2, min(5, int(notes_var.get())))
+            except Exception:
+                notes = 5
+            self._auto_span, self._auto_notes = span, notes
+            chords, leave_out = bool(v_chords.get()), bool(v_out.get())
             dlg.destroy()
-            self._auto_correct_run(sep, fix, rsr)
+            self._auto_correct_run(sep, fix, rsr, chords=chords, span=span, notes=notes, leave_out=leave_out)
         bar = tk.Frame(dlg, bg=BG)
         bar.pack(pady=(10, 12))
         tk.Button(bar, text="Run", command=_go, bg="#238636", fg="white", relief=tk.FLAT, padx=14, pady=4).pack(side=tk.LEFT, padx=6)
         tk.Button(bar, text="Cancel", command=dlg.destroy, bg="#21262d", fg="white", relief=tk.FLAT, padx=14, pady=4).pack(side=tk.LEFT, padx=6)
         self._dialog_help_button(dlg, bar, "auto-correct-score")   # v22ze-286
 
-    def _auto_correct_run(self, sep, fix, rsr):   # v22ze-262
+    def _auto_correct_run(self, sep, fix, rsr, chords=False, span=12, notes=5, leave_out=True):   # v22ze-262, 348
         import copy as _copy
-        if not (sep or rsr):
+        if not (sep or rsr or chords or fix):
             messagebox.showinfo("Auto-Correct Score", "Nothing was ticked, so nothing was done.", parent=self.root)
             return
         if sep and not self._grand_staff_guard("Auto-Correct Score"):
@@ -25803,7 +25932,7 @@ class MidisoftStudio:
             if sep:
                 params = {'quantize_strength': 0, 'detect_tempo': False, 'detect_timesig': False,
                           'preserve_hands': False, 'correct_pedal_durations': False,
-                          'max_span': 12, 'max_notes_per_hand': 5, 'auto_move': False}
+                          'max_span': int(span), 'max_notes_per_hand': int(notes), 'auto_move': False}
                 res = work.rationalize_keep_audio(params=params)
                 if fix:
                     _ri, _li = _hand_tracks(res)
@@ -25815,6 +25944,29 @@ class MidisoftStudio:
                 res.tempo = work.tempo
                 work = res
                 did.append("Separated the hands.")
+            elif fix:   # v22ze-348: the file already has two hand parts: check them, gently
+                _ri, _li = _hand_tracks(work)
+                if _ri is not None and _li is not None:
+                    _n0 = len(work.tracks[_ri].notes)
+                    _hand_follow_apply(work, _ri, _li, near=_hand_suspects(work, _ri, _li))
+                    _mv = abs(len(work.tracks[_ri].notes) - _n0)
+                    did.append("Checked the hands: moved %d note(s) that looked misplaced to the other staff." % _mv)
+            if chords:   # v22ze-348
+                _ri, _li = _hand_tracks(work)
+                if _ri is None or _li is None:
+                    did.append("Fix Chords was skipped: the file has no separate right-hand and left-hand parts.")
+                else:
+                    rep = _fix_chords_auto(work, _ri, _li, int(notes), int(span), leave_out=bool(leave_out))
+                    txt = ("Fixed %d chord line(s) in %d round(s) (hand %d semitones, %d notes): moved %d note(s) to the other hand"
+                           % (rep["lines"], rep["rounds"], int(span), int(notes), rep["moved"]))
+                    txt += ", left out %d note(s) (the softest first)" % rep["left_out"] if leave_out else ""
+                    txt += ", marked %d rolled chord(s)." % rep["rolls"]
+                    did.append(txt)
+                    if rep["still"]:
+                        did.append("%d chord line(s) still cannot be played by one hand of this size%s. Open Fix Chords to decide."
+                                   % (rep["still"], " (notes were not to be left out)" if not leave_out else ""))
+                    else:
+                        did.append("Every chord can now be played by one hand of this size.")
             if rsr:
                 rr = remove_short_rests(work, max(1, work.ticks_per_beat // 4))
                 did.append("Removed %d short rest(s)%s." % (

@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v347
+subtitle: For MIDI Studio 0.4.3-dev v348
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -327,11 +327,13 @@ You have three choices, and which is right is a matter of taste:
 
 ## Auto-Correct Score
 
-**Fix File ▸ Auto-Correct Score…** runs the repairs that change only the written score, one after the other, so you do not have to open each window. It works on a copy, and **one Undo puts everything back**. The sound stays as recorded. The window offers three choices:
+**Fix File ▸ Auto-Correct Score…** runs the repairs one after the other, so you do not have to open each window. It works on a copy, and **one Undo puts everything back**. When it is done it compares the result with the file you opened. The window asks for your hand size and offers these steps, all ticked at the start:
 
-- **Separate hands (right and left).** Ticked when the file is not yet on two staffs; greyed out when it already has a right-hand and a left-hand part. This uses the standard stretch (12 semitones) and the most notes one hand can play (5). See **Separate Hands** below, and remember that the split can be wrong.
-- **…and fix places where the split looks wrong (Follow the hands).** Off at the start. At places where a note is written far from its own staff (many ledger lines) while the other hand has nothing sounding there, it decides the hand by following where each hand has been, and may move the note to the other hand.
-- **Remove short rests** (gaps shorter than a 16th note). Ticked at the start. Notes that carry a mark are left alone.
+- **Widest stretch of one hand** (semitones) and **Most notes in one hand.** The same two questions as Separate Hands. The steps below use them; the standard values are 12 and 5.
+- **Separate hands (right and left).** Ticked when the file is not yet on two staffs; greyed out when it already has a right-hand and a left-hand part. See **Separate Hands** below, and remember that the split can be wrong.
+- **…and check the hands (Follow the hands).** At places where a note is written far from its own staff (many ledger lines) while the other hand has nothing sounding there, it decides the hand by following where each hand has been, and may move the note to the other hand. It is done also when the file already has two hand parts, and it is gentle: it leaves the rest of your split alone.
+- **Fix chords that one hand cannot play (Fix Chords).** It does what you would do by hand in **Fix Chords**: **Fix all remaining**, **Lock all changed**, **Check again** (a change can make another chord too big), and once more. A note that fits the other hand is moved there and keeps sounding. A note that cannot move is **left out** only if you tick the box below it. That box is ticked at the start and **it changes the sound**; the softest note goes first, never the top note of the right hand or the bottom note of the left, and only when the notes differ in loudness (many files carry one default loudness, and then the usual rule picks the note). Quick runs of notes that look like a rolled chord are marked as rolls. Chords that are still too big at the end are counted, and you can open **Fix Chords** to decide those yourself.
+- **Remove short rests** (gaps shorter than a 16th note). Notes that carry a mark are left alone.
 
 Press **Run**. When it is done, the program shows the same report as **Compare with Original** (below), with the buttons **Keep** and **Undo all of this**.
 

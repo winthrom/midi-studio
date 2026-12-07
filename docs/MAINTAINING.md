@@ -579,6 +579,16 @@ about 18 per cent of octave pairs (more often on black keys: about 28 to 34 per 
 an observation, not a rule to copy. Possible check later: PianoVAM (CC BY 4.0; Hugging Face PianoVAM/PianoVAM_v1; amateur
 players, fingering inferred from video; check that the labels are really public) or ThumbSet (Zenodo 6433702, restricted).
 
+### Auto-Correct Score, expanded (v22ze-348, 2026-12-07)
+
+Asked for after impossible chords survived Separate Hands plus Auto-Correct. Auto-Correct now takes the hand size (span, notes), checks
+the hands also on a file that already has two parts (follow where it looks wrong, ticked at the start; gentle by assumption, the
+question was not answered), and runs Fix Chords headless: `_fix_chords_auto` (two rounds of fix-all-remaining and lock-all-changed with a
+check between; locks go in `song._fc_finals`, as in the window) and `_soften_entry` (leave out the softest note that cannot move,
+never the melody or bass note, only when the loudness differs). The leave-out box is ticked at the start and changes the sound, which
+the old text said Auto-Correct never did; the dialog and guide now say so. Not done: a mode that leaves the loudness alone but keeps
+the note in a quiet 'ghost' form, or a choice of three rounds.
+
 ### Right-click help (idea 2026-12-03; for 0.4.3)
 
 Michael's idea: a real right-click (button 3) on a button or tab opens the User Guide at its section, like F1 does in a
