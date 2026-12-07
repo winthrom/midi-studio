@@ -254,8 +254,14 @@ Ideas tried and dropped: reusing the earlier fingering for repeated figures (pia
 program does); splitting repeated chords between the hands (changes the printed staves; not wanted).
 
 To do:
-- One final measurement on the held-out even-numbered PIG pieces (run once; report how many variants were tried).
-  As of 2026-12-04 the even half has never been run. Changes since the development half was last used: the key-aware
+- DONE 2026-12-06: the held-out even half of PIG was run once, on build 22ze-346, and reported to Dr. Nakamura (sent 2026-12-07).
+  Even half (75 pieces, 154 files): fingering with PIG's own hands 66.0 per cent general match rate (67.7 pooled, 68.4 high);
+  hands separated by the program first, then fingered, 53.2 per cent, with 92.6 per cent of notes in PIG's hand. Odd half on
+  the same build: 63.8, 66.9 and 53.5 per cent, hand agreement 93.8. Never run the even half again, and never quote these
+  figures for a later build. PIG is no longer used for tuning or as a scoreboard (decided 2026-12-07). Reported as variants:
+  tempo-aware (5), reuse of fingering for repeated figures, repeated-chord test (own ideas, none adopted); adopted: 342, 343,
+  and numbering octave pairs 1 and 5 (346); one hand-separation prototype (90.3 against 88.6 per cent, not adopted); HANNDS 12.
+  Changes since the development half was last used (before the run): the key-aware
   scale fix (342, from textbook charts, written without looking at any PIG result); the thumb on two neighbouring keys of
   one colour in wide and six-note chords (343, from the timbreandorchestration.org Keyboard introduction and Spanswick,
   Piano Professional 49, written without looking at any PIG result; its weight thumb_two=3.0 is a judgement, not fitted).
@@ -290,7 +296,8 @@ To do:
 - v22ze-346 `_fingering(..., octaves=True)`: octave pairs numbered 1 and 5 (right: thumb low, little finger high; left: the reverse).
   Off by default, so the score is unchanged. The PIG development half showed octave pairs are 6.3 per cent of all notes and were the
   whole of the 'no number' gap; annotators wrote 1 and 5 on 81.5 per cent of 1,563 pairs (4 for 5 most of the rest, about the same on
-  white and black keys, so no colour rule). PIG variant count so far (fingering, development half): see the PIG rules above, plus 1.
+  white and black keys, so no colour rule). Variants 11 and 12 on HANNDS (the chord-together rule, alone and after the reach rule: mistakes
+  6,593 and 6,278 on set A against 6,289 for plain follow) did not help and are not in the text of 345 above; the HANNDS tally is 12. The PIG tally is in the DONE note under To do.
 - Check why Separate Hands put three stray notes in the right hand of the Revolutionary Etude (Octave Lines may
   already cover it).
 - Undecided: a notation-only option that draws each note at the beat and keeps the real sounding length underneath, for
@@ -486,6 +493,12 @@ release carries the command line is not yet decided.
 7. Blue sky: contributed fingerings, if the program becomes popular. Needs consent and an open licence, no automatic
    upload (the person sends the companion file), edits marked as unchecked until reviewed, and a separate decision
    on any use beyond a scoreboard or examples for an expert to review.
+   Idea 2026-12-07: allow re-fingering only on pre-1930 works, and put the changes in the problem-report zip (a checkbox,
+   off by default, with the text file readable before it is emailed): piece title typed by the person, bar and beat,
+   pitch, the program's finger, the person's finger, and the build number. Changes only: no audio, no copy of the file.
+   Notes: users are mostly students, so agreement among several people on one passage means more than one change;
+   a few dozen reports show patterns, not a score; say on the dialog what is collected and why; a recent piece's MIDI
+   file may be someone else's copyright, hence pre-1930. Needs item 1 (editing fingering) first.
 8. Blue sky: tablets (not planned; thinking only, 2026-11).
    - The program is a desktop Python and Tkinter program (`mido`, `python-rtmidi`, `pyfluidsynth`). It does not install on
      iPadOS or Android as it is. Samsung DeX is only an Android desktop mode (Android apps in windows on a TV or monitor);
@@ -549,6 +562,20 @@ libraries (audio transcription and hand tracking), larger installers on every pl
 angle, crossing hands confuse trackers, and Separate Hands already does well from the notes alone; typing fingerings is
 covered by step 7. Scraping YouTube is out (terms of use and copyright). Reopen if teachers ask. For getting MIDI from
 a recording, services such as pianotomidi.app exist (paid, closed, no API, uploads audio, we have not tested it).
+
+### Fingering trial 347 (idea 2026-12-07; after PIG, none of it tuned on PIG)
+
+Three optional parts, each off by default and judged by ear on real pieces. (1) Hand size: scale the span table (_FP_SPAN)
+by a factor for a small hand; Parncutt et al. (1997) say the table is for an average adult male pianist and give about
+0.9 as an example for smaller hands, and nothing for larger. Possibly tie it to the stretch setting of Separate Hands,
+which today is separate from the fingering. (2) Octave pairs in the low register (left hand first) take 1-4 instead
+of 1-5: the author's own judgement (1-4 allows an extended left hand and forte, 1-5 is stronger in the middle); no published
+source found; mark it as such in the code comment. (3) The same, only when the notes are loud (MIDI velocity above a
+threshold that is also a judgement); many files carry only a default velocity and would never trigger it. PIG has a
+flat velocity of 64, so (3) could not have been tested on it. On PIG's odd half the annotators wrote 4 in place of 5 on
+about 18 per cent of octave pairs (more often on black keys: about 28 to 34 per cent, against 7 to 13 on white); that is
+an observation, not a rule to copy. Possible check later: PianoVAM (CC BY 4.0; Hugging Face PianoVAM/PianoVAM_v1; amateur
+players, fingering inferred from video; check that the labels are really public) or ThumbSet (Zenodo 6433702, restricted).
 
 ### Right-click help (idea 2026-12-03; for 0.4.3)
 
