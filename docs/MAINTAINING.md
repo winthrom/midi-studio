@@ -589,6 +589,14 @@ never the melody or bass note, only when the loudness differs). The leave-out bo
 the old text said Auto-Correct never did; the dialog and guide now say so. Not done: a mode that leaves the loudness alone but keeps
 the note in a quiet 'ghost' form, or a choice of three rounds.
 
+### Auto-Correct, chord step, corrected (v22ze-349, 2026-12-07)
+
+Found on a real prelude (span 15, 5 notes): at one moment the two hands together held more notes than two hands can play; Fix all
+remaining moved a note one way, the next round moved it back, and Auto-Correct's own lock hid the line from its count, so the window
+found more than Auto reported. Now: a line fixed before and flagged again has its notes left out (softest first) when the box is ticked,
+otherwise it is left and counted; Auto no longer writes locks (only the person's own locks in the Fix Chords window are respected);
+the count equals what the window lists. Still possible: a third round for chains longer than two.
+
 ### Right-click help (idea 2026-12-03; for 0.4.3)
 
 Michael's idea: a real right-click (button 3) on a button or tab opens the User Guide at its section, like F1 does in a

@@ -18921,7 +18921,7 @@ def _thin_plan(song, rh_i, lh_i, max_notes, max_span, win=20, avoid_rolls=False)
     return plan
 
 
-def _soften_entry(e, song, max_notes, max_span):   # v22ze-348
+def _soften_entry(e, song, max_notes, max_span, no_move=False):   # v22ze-348, 349 (no_move: every note that goes is left out, none passed to the other hand)
     """Where a chord needs notes left out, leave out the softest ones.  Changes the plan entry e in place; returns True if it did.
     Never the top note of the right hand or the bottom note of the left (the melody and the bass).  Moving a note to the other hand loses
     nothing, so the fewest lost notes come first, then the least loudness lost.  Only when the notes differ in loudness; if they are all
@@ -18953,7 +18953,7 @@ def _soften_entry(e, song, max_notes, max_span):   # v22ze-348
         cur = set(other)
         acts = {}
         for p in sorted(R):
-            if p in cur:
+            if no_move or p in cur:
                 acts[p] = "delete"
                 continue
             cand = cur | {p}
@@ -18962,7 +18962,7 @@ def _soften_entry(e, song, max_notes, max_span):   # v22ze-348
                 cur = cand
             else:
                 acts[p] = "delete"
-        lost = [p for p, a in acts.items() if a == "delete" and p not in other]
+        lost = [p for p, a in acts.items() if a == "delete" and (no_move or p not in other)]
         return (len(lost), sum(vel[p] for p in lost)), acts
 
     base = _cost(set(e["rem"]))
@@ -18980,28 +18980,34 @@ def _soften_entry(e, song, max_notes, max_span):   # v22ze-348
     return True
 
 
-def _fix_chords_auto(song, rh_i, lh_i, max_notes, max_span, leave_out=True, rounds=2):   # v22ze-348
-    """Fix Chords without the window, the way a person does it by hand: fix all remaining, lock all changed, check again (a change can make
-    another chord too big), and once more.  Locked lines are remembered on the song (song._fc_finals), as in the window.
-    Returns a dict: moved, left_out, rolls, lines, skipped, still, rounds."""
-    try:
-        finals = song._fc_finals
-    except AttributeError:
-        finals = set()
-        try:
-            song._fc_finals = finals
-        except Exception:
-            pass
+def _fix_chords_auto(song, rh_i, lh_i, max_notes, max_span, leave_out=True, rounds=2):   # v22ze-348, 349
+    """Fix Chords without the window, the way a person does it by hand: fix all remaining, check again (a change can make another chord too
+    big), and once more.  A line that was fixed in an earlier round and is flagged again (a note passed back and forth between the hands) has
+    its notes left out instead of moved, if leave_out; otherwise it is left and counted.  Lines the person locked in the Fix Chords window
+    (song._fc_finals) are left alone.  Returns a dict: moved, left_out, rolls, lines, skipped, still, rounds."""
+    prior = set(getattr(song, "_fc_finals", None) or ())
     rep = dict(moved=0, left_out=0, rolls=0, lines=0, skipped=0, still=0, rounds=0)
+    seen = []   # (track, tick) of every line fixed so far
+
+    def _fixed_before(key):   # the first note of a chord can change when notes move, so the tick is matched loosely
+        return any(ti == key[0] and abs(t - key[1]) <= 60 for ti, t in seen)
 
     def _open():
         return [e for e in _thin_plan(song, rh_i, lh_i, max_notes, max_span, avoid_rolls=True)
-                if (e["ti"], e["tick"]) not in finals]
+                if (e["ti"], e["tick"]) not in prior]
     for _r in range(rounds):
         todo = []
         skipped = 0
         for e in _open():
-            _soften_entry(e, song, max_notes, max_span)
+            key = (e["ti"], e["tick"])
+            if e.get("kind") != "roll" and _fixed_before(key):
+                if not leave_out:
+                    skipped += 1
+                    continue
+                e["actions"] = {p: "delete" for p in e["rem"]}   # moving it again only passes it back
+                _soften_entry(e, song, max_notes, max_span, no_move=True)
+            else:
+                _soften_entry(e, song, max_notes, max_span)
             if (not leave_out and e.get("kind") != "roll"
                     and any(a == "delete" and p not in (e.get("other_ps") or ()) for p, a in e["actions"].items())):
                 skipped += 1
@@ -19012,7 +19018,7 @@ def _fix_chords_auto(song, rh_i, lh_i, max_notes, max_span, leave_out=True, roun
             break
         _thin_apply(song, todo, lambda x: True)
         for e in todo:
-            finals.add((e["ti"], e["tick"]))
+            seen.append((e["ti"], e["tick"]))
             rep["lines"] += 1
             if e.get("kind") == "roll":
                 rep["rolls"] += 1
@@ -25886,7 +25892,7 @@ class MidisoftStudio:
             c1.config(state="disabled")
         tk.Checkbutton(dlg, text="   and check the hands: fix places where the split looks wrong (Follow the hands); "
                                  "also done when the file already has two hand parts", variable=v_fix, **cb).pack(fill="x", padx=18)
-        tk.Checkbutton(dlg, text="Fix chords that one hand cannot play (Fix Chords): fix all, lock the changed lines, check again, "
+        tk.Checkbutton(dlg, text="Fix chords that one hand cannot play (Fix Chords): fix all, check again, "
                                  "and once more", variable=v_chords, **cb).pack(fill="x", padx=18)
         tk.Checkbutton(dlg, text="   leave out a note that cannot move to the other hand, the softest first (this changes the sound)",
                        variable=v_out, **cb).pack(fill="x", padx=18)

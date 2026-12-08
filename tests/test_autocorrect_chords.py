@@ -76,12 +76,11 @@ class TestRun(unittest.TestCase):
         self.assertEqual(rep["still"], 1)
         self.assertEqual(rep["skipped"], 1)
 
-    def test_done_means_done_and_the_lines_are_locked(self):
+    def test_done_means_done(self):
         gui = _gui()
         s = _song(gui, [(0, p, 80) for p in SIX], [(0, 36, 80), (0, 48, 80)])
         gui._fix_chords_auto(s, 0, 1, 5, 12)
         self.assertEqual(gui._thin_plan(s, 0, 1, 5, 12), [])
-        self.assertIn((0, 0), s._fc_finals)
         again = gui._fix_chords_auto(s, 0, 1, 5, 12)
         self.assertEqual((again["lines"], again["moved"], again["left_out"]), (0, 0, 0))
 
@@ -120,6 +119,102 @@ class TestRun(unittest.TestCase):
         self.assertIn("Every chord can now be played", got["text"])
         self.assertEqual(len(_pitches(got["song"], 0)), 5)
         self.assertEqual(len(_pitches(st.song, 0)), 6)   # the original is untouched until the swap
+
+
+class TestPassedBack(unittest.TestCase):
+    def test_the_count_is_what_the_window_would_list(self):
+        gui = _gui()
+        s = _song(gui, [(0, p, 80) for p in SIX], [(0, 36, 80), (0, 48, 80)])
+        rep = gui._fix_chords_auto(s, 0, 1, 5, 12, leave_out=False)
+        self.assertEqual(rep["still"], len(gui._thin_plan(s, 0, 1, 5, 12, avoid_rolls=True)))
+
+    def test_a_line_the_person_locked_is_left_alone(self):
+        gui = _gui()
+        s = _song(gui, [(0, p, 80) for p in SIX], [(0, 36, 80), (0, 48, 80)])
+        s._fc_finals = {(0, 0)}
+        gui._fix_chords_auto(s, 0, 1, 5, 12)
+        self.assertEqual(len(_pitches(s, 0)), 6)
+
+    def test_auto_correct_writes_no_locks_of_its_own(self):
+        gui = _gui()
+        s = _song(gui, [(0, p, 80) for p in SIX], [(0, 36, 80), (0, 48, 80)])
+        gui._fix_chords_auto(s, 0, 1, 5, 12)
+        self.assertEqual(getattr(s, "_fc_finals", set()), set())
+
+
+# 38 notes (hand is_left, tick, pitch, velocity, duration) from two bars of a piano prelude, hands as Auto-Correct had them, span 15 and 5 notes:
+# at one moment the two hands together hold more notes than two hands can play.  Moving a note to the other hand only passed it back.
+PASSED = [
+    (False, 316, 62, 92, 164),
+    (False, 925, 66, 88, 165),
+    (False, 956, 78, 69, 103),
+    (False, 966, 74, 56, 108),
+    (False, 1197, 66, 78, 153),
+    (False, 1202, 74, 69, 191),
+    (False, 1500, 74, 88, 214),
+    (False, 1509, 66, 105, 191),
+    (False, 1524, 78, 82, 170),
+    (False, 1545, 62, 99, 153),
+    (False, 1562, 67, 43, 107),
+    (False, 2856, 50, 99, 153),
+    (False, 3736, 75, 88, 354),
+    (False, 3751, 66, 82, 405),
+    (False, 3757, 69, 82, 395),
+    (True, 326, 50, 105, 134),
+    (True, 331, 38, 92, 134),
+    (True, 363, 40, 88, 71),
+    (True, 947, 54, 82, 158),
+    (True, 951, 62, 92, 150),
+    (True, 1270, 62, 88, 142),
+    (True, 1274, 54, 88, 143),
+    (True, 1535, 54, 88, 215),
+    (True, 2130, 48, 99, 154),
+    (True, 2134, 60, 105, 196),
+    (True, 2865, 38, 105, 149),
+    (True, 2883, 26, 78, 54),
+    (True, 3727, 63, 92, 373),
+    (True, 3743, 60, 88, 285),
+    (True, 3772, 57, 82, 293),
+    (True, 3774, 48, 56, 388),
+    (True, 3782, 54, 53, 324),
+    (True, 3802, 53, 88, 325),
+    (True, 3809, 51, 59, 113),
+    (True, 3828, 50, 39, 115),
+    (True, 4059, 51, 5, 87),
+    (True, 4991, 59, 99, 365),
+    (True, 5011, 47, 105, 205),
+]
+
+
+def _passed_song(gui):
+    s = gui.Song()
+    s.ticks_per_beat = 960
+    rh = gui.Track(name="Piano right", channel=0)
+    lh = gui.Track(name="Piano left", channel=0)
+    for isl, t, p, v, d in PASSED:
+        (lh if isl else rh).notes.append(gui.MidiNote(tick=t, pitch=p, duration=d, velocity=v))
+    s.tracks = [rh, lh]
+    return s
+
+
+class TestPassedBackReal(unittest.TestCase):
+    def test_nothing_is_left_over_and_one_note_is_left_out(self):
+        gui = _gui()
+        s = _passed_song(gui)
+        before = len(s.tracks[0].notes) + len(s.tracks[1].notes)
+        rep = gui._fix_chords_auto(s, 0, 1, 5, 15)
+        self.assertEqual(rep["still"], 0)
+        self.assertEqual(gui._thin_plan(s, 0, 1, 5, 15, avoid_rolls=True), [])
+        self.assertEqual(before - len(s.tracks[0].notes) - len(s.tracks[1].notes), 1)
+
+    def test_without_the_leave_out_box_nothing_is_lost_and_it_is_counted(self):
+        gui = _gui()
+        s = _passed_song(gui)
+        before = len(s.tracks[0].notes) + len(s.tracks[1].notes)
+        rep = gui._fix_chords_auto(s, 0, 1, 5, 15, leave_out=False)
+        self.assertEqual(len(s.tracks[0].notes) + len(s.tracks[1].notes), before)
+        self.assertEqual(rep["still"], len(gui._thin_plan(s, 0, 1, 5, 15, avoid_rolls=True)))
+        self.assertGreaterEqual(rep["still"], 1)
 
 
 if __name__ == "__main__":
