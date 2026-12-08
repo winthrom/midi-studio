@@ -217,5 +217,44 @@ class TestPassedBackReal(unittest.TestCase):
         self.assertGreaterEqual(rep["still"], 1)
 
 
+class TestSpreadChords(unittest.TestCase):   # v22ze-350
+    """Notes of a wide left-hand chord struck 20-60 ticks apart are one chord to the hand: the top note goes to the right hand."""
+    LH = [(3494, 58, 70), (3525, 46, 70), (3537, 34, 70)]   # bar 17 of the Rachmaninoff prelude, spread over 43 ticks
+
+    def test_three_note_spread_chord_is_found(self):
+        gui = _gui()
+        s = _song(gui, [(3500, 74, 80)], self.LH)
+        plan = gui._thin_plan(s, 0, 1, 5, 15, avoid_rolls=True)
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0]["hand"], "L")
+        self.assertEqual(plan[0]["ps"], [34, 46, 58])
+
+    def test_the_top_note_goes_to_the_right_hand_not_a_roll(self):
+        gui = _gui()
+        s = _song(gui, [(3500, 70, 80)], self.LH)
+        rep = gui._fix_chords_auto(s, 0, 1, 5, 15)
+        self.assertEqual(sorted(n.pitch for n in s.tracks[1].notes), [34, 46])
+        self.assertIn(58, [n.pitch for n in s.tracks[0].notes])
+        self.assertEqual(rep["rolls"], 0)
+        self.assertEqual(rep["still"], 0)
+
+    def test_when_the_right_hand_cannot_take_it_the_roll_remains(self):
+        gui = _gui()
+        s = _song(gui, [(3500, 80, 80)], self.LH)   # 80 and 58 are 22 apart: too wide for one hand
+        rep = gui._fix_chords_auto(s, 0, 1, 5, 15)
+        self.assertEqual(sorted(n.pitch for n in s.tracks[1].notes), [34, 46, 58])
+        self.assertEqual(rep["rolls"], 1)
+
+    def test_a_spread_chord_within_the_span_is_left_alone(self):
+        gui = _gui()
+        s = _song(gui, [], [(0, 40, 70), (35, 47, 70), (50, 52, 70)])
+        self.assertEqual(gui._thin_plan(s, 0, 1, 5, 15, avoid_rolls=True), [])
+
+    def test_notes_far_apart_are_not_one_chord(self):
+        gui = _gui()
+        s = _song(gui, [], [(0, 34, 70), (200, 46, 70), (400, 58, 70)])
+        self.assertEqual(gui._thin_plan(s, 0, 1, 5, 15, avoid_rolls=True), [])
+
+
 if __name__ == "__main__":
     unittest.main()

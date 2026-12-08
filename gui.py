@@ -18884,10 +18884,17 @@ def _thin_plan(song, rh_i, lh_i, max_notes, max_span, win=20, avoid_rolls=False)
                    and ns[j + 1].tick - ns[i].tick <= 90):
                 j += 1
             ch = ns[i:j + 1]
+            j2 = i   # v22ze-350: notes struck up to 60 ticks apart (a hand spreading a wide chord) count as one chord too
+            while (j2 + 1 < len(ns) and ns[j2 + 1].tick - ns[j2].tick <= 60
+                   and ns[j2 + 1].tick - ns[i].tick <= 90):
+                j2 += 1
+            _p2 = sorted({n.pitch for n in ns[i:j2 + 1]})
+            if len(_p2) >= 3 and _p2[-1] - _p2[0] > max_span and len(_p2) > len({n.pitch for n in ch}):
+                ch, j = ns[i:j2 + 1], j2
             i = j + 1
             ps = sorted({n.pitch for n in ch})
-            if (len(ps) < 4 or ch[-1].tick - ch[0].tick <= win
-                    or not (not _fits_n(ps, hand, max_notes) or ps[-1] - ps[0] > max_span)):   # v22ze-249
+            if (len(ps) < 3 or (len(ps) == 3 and ps[-1] - ps[0] <= max_span) or ch[-1].tick - ch[0].tick <= win
+                    or not (not _fits_n(ps, hand, max_notes) or ps[-1] - ps[0] > max_span)):   # v22ze-249, 350 (three notes count when wider than the span)
                 continue
             if any(ch[0].tick <= ft <= ch[-1].tick for ft in flagged[ti]):
                 continue    # a chord inside it is already listed

@@ -597,6 +597,16 @@ found more than Auto reported. Now: a line fixed before and flagged again has it
 otherwise it is left and counted; Auto no longer writes locks (only the person's own locks in the Fix Chords window are respected);
 the count equals what the window lists. Still possible: a third round for chains longer than two.
 
+### Auto-Correct, spread chords (v22ze-350, 2026-12-08)
+
+Michael found three-note bass chords still impossible after Auto-Correct and Fix Chords (a Rachmaninoff prelude; bars 17, 29, 35, 86 and
+others). Their notes were struck 20-60 ticks apart, so the 20-tick chord window did not group them and the roll rule needed four notes.
+`_thin_plan`'s rolled-chord pass now also groups notes up to 60 ticks apart (90 in all) when that gives three or more notes wider than the
+span; with avoid_rolls (Auto-Correct) the smallest transfer to the other hand is used, and a roll is the fallback. Michael prefers moving
+the top bass note to the right hand over a roll sign, because rolls are rare. Checked on his original at span 15, 5 notes: chords found
+and moved 36 -> 55, no wide groups left in the left hand. Not done: the Score still draws a spread chord at its true ticks; the 20-tick
+chord window itself is unchanged.
+
 ### Right-click help (idea 2026-12-03; for 0.4.3)
 
 Michael's idea: a real right-click (button 3) on a button or tab opens the User Guide at its section, like F1 does in a
