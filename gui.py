@@ -25900,6 +25900,7 @@ class MidisoftStudio:
         BG, FG, MUTED = "#0d1117", "#f0f6fc", "#8b949e"
         ri, li = _hand_tracks_for_fingers(self.song)
         two = ri is not None and li is not None
+        _hands_ok = (not two) or _parts_are_hands(self.song, ri, li)   # v22ze-352: do the two parts look like a right and a left hand?
         dlg = tk.Toplevel(self.root)
         dlg.title("Auto-Correct Score")
         dlg.configure(bg=BG)
@@ -25908,11 +25909,11 @@ class MidisoftStudio:
                            "everything back. The sound stays as recorded, except for notes left out of chords that no hand can "
                            "play, if you tick that box.",
                  bg=BG, fg=MUTED, justify="left", wraplength=470).pack(padx=14, pady=(12, 8), anchor="w")
-        v_sep = tk.BooleanVar(value=not two)
+        v_sep = tk.BooleanVar(value=(not two) or (not _hands_ok))   # v22ze-352: ticked for a file whose two parts are not hands
         v_fix = tk.BooleanVar(value=True)
         v_chords = tk.BooleanVar(value=True)
         v_out = tk.BooleanVar(value=True)
-        v_rsr = tk.BooleanVar(value=True)
+        v_rsr = tk.BooleanVar(value=False)   # v22ze-352: off by default; on fast repeated figures it stretches notes to uneven values
         span_var = tk.IntVar(value=int(getattr(self, "_auto_span", 12)))
         notes_var = tk.IntVar(value=int(getattr(self, "_auto_notes", 5)))
         cb = dict(bg=BG, fg=FG, selectcolor="#21262d", activebackground=BG, activeforeground=FG, anchor="w",
@@ -25924,10 +25925,17 @@ class MidisoftStudio:
         tk.Label(hand, text="Most notes in one hand:", bg=BG, fg=FG).pack(side=tk.LEFT)
         tk.Spinbox(hand, from_=2, to=5, width=2, textvariable=notes_var).pack(side=tk.LEFT, padx=4)
         c1 = tk.Checkbutton(dlg, text="Separate hands (right and left)" if not two else
-                            "Separate hands (this file already has two hand parts)", variable=v_sep, **cb)
+                            "Separate hands (this file already has two parts)", variable=v_sep, **cb)
         c1.pack(fill="x", padx=18)
-        if two:
-            c1.config(state="disabled")
+        if two:   # v22ze-352: can be ticked; the red note says what counts as separate hands
+            tk.Label(dlg, justify="left", wraplength=450, bg=BG, fg="#ff7b72", anchor="w",
+                     text=("Caution: the two parts of this file both reach across the keyboard, so they do not look like a right hand "
+                           "and a left hand. Separate hands is ticked for that reason. Untick it only if the file's own split is right."
+                           if not _hands_ok else
+                           "Caution: the file's two parts look like a right hand (mostly above) and a left hand (mostly below), so its own "
+                           "split is kept. Tick this only if the parts are not really hands, for example two tracks that each hold both "
+                           "high and low notes; separating again replaces the file's own split (Undo puts it back).")
+                     ).pack(fill="x", padx=36, pady=(0, 4))
         tk.Checkbutton(dlg, text="   and check the hands: fix places where the split looks wrong (Follow the hands); "
                                  "also done when the file already has two hand parts", variable=v_fix, **cb).pack(fill="x", padx=18)
         tk.Checkbutton(dlg, text="Fix chords that one hand cannot play (Fix Chords): fix all, check again, "
@@ -25938,7 +25946,7 @@ class MidisoftStudio:
                        variable=v_rsr, **cb).pack(fill="x", padx=18)
 
         def _go():
-            sep, fix, rsr = bool(v_sep.get()) and not two, bool(v_fix.get()), bool(v_rsr.get())
+            sep, fix, rsr = bool(v_sep.get()), bool(v_fix.get()), bool(v_rsr.get())   # v22ze-352
             try:
                 span = max(6, min(30, int(span_var.get())))
             except Exception:
@@ -25950,26 +25958,19 @@ class MidisoftStudio:
             self._auto_span, self._auto_notes = span, notes
             chords, leave_out = bool(v_chords.get()), bool(v_out.get())
             dlg.destroy()
-            self._auto_correct_run(sep, fix, rsr, chords=chords, span=span, notes=notes, leave_out=leave_out)
+            self._auto_correct_run(sep, fix, rsr, chords=chords, span=span, notes=notes, leave_out=leave_out, confirmed=two)
         bar = tk.Frame(dlg, bg=BG)
         bar.pack(pady=(10, 12))
         tk.Button(bar, text="Run", command=_go, bg="#238636", fg="white", relief=tk.FLAT, padx=14, pady=4).pack(side=tk.LEFT, padx=6)
         tk.Button(bar, text="Cancel", command=dlg.destroy, bg="#21262d", fg="white", relief=tk.FLAT, padx=14, pady=4).pack(side=tk.LEFT, padx=6)
         self._dialog_help_button(dlg, bar, "auto-correct-score")   # v22ze-286
 
-    def _auto_correct_run(self, sep, fix, rsr, chords=False, span=12, notes=5, leave_out=True):   # v22ze-262, 348
+    def _auto_correct_run(self, sep, fix, rsr, chords=False, span=12, notes=5, leave_out=True, confirmed=False):   # v22ze-262, 348, 352
         import copy as _copy
         if not (sep or rsr or chords or fix):
             messagebox.showinfo("Auto-Correct Score", "Nothing was ticked, so nothing was done.", parent=self.root)
             return
-        _forced = ""
-        if not sep and (fix or chords):   # v22ze-351: two tracks that are not really a right and a left hand
-            _ri0, _li0 = _hand_tracks(self.song)
-            if _ri0 is not None and _li0 is not None and not _parts_are_hands(self.song, _ri0, _li0):
-                sep = True
-                _forced = ("The two parts of this file both reach across the keyboard, so they are not a right and a left hand. "
-                           "The hands were separated first, because checking and Fix Chords would otherwise have judged chords that mix both hands.")
-        if sep and not _forced and not self._grand_staff_guard("Auto-Correct Score"):   # v22ze-351: no question when the program itself found the parts are not hands
+        if sep and not confirmed and not self._grand_staff_guard("Auto-Correct Score"):   # v22ze-352: the dialog's own caution already asked, when the file has two parts
             return
         try:
             self.root.config(cursor="watch")
@@ -25979,7 +25980,7 @@ class MidisoftStudio:
         try:
             before = _copy.deepcopy(self.song)
             work = _copy.deepcopy(self.song)
-            did = [_forced] if _forced else []
+            did = []
             if sep:
                 params = {'quantize_strength': 0, 'detect_tempo': False, 'detect_timesig': False,
                           'preserve_hands': False, 'correct_pedal_durations': False,

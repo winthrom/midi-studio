@@ -614,9 +614,18 @@ Michael's Liszt1-1.mid (4 piano tracks, 7,262 notes). (1) to_ly lost 112 notes: 
 7,262 notes (checked by compiling with LilyPond and comparing with the song bar by bar). (2) Tracks 0 and 1 each held low and high
 notes, but two piano tracks in a row count as a hand pair (the Score and the export agree on that), so with Separate hands unticked Auto's
 Fix Chords took mixed chords for impossible ones and left out or moved notes. `_parts_are_hands` (20% or more of each part across the
-other's median means not hands; real splits tested at 0-13% / 0-5%, this file 33% / 27%) makes Auto separate the hands first and say so;
-the "already on two staves" question is not asked then. The threshold rests on a handful of files: widen the test set if it ever
-misfires. Not changed: two or more piano tracks that really are two instruments still print as Piano 2.
+other's median means not hands; real splits tested at 0-13% / 0-5%, this file 33% / 27%) is used by the Auto-Correct dialog (352): the
+Separate hands box is ticked for such a file, never forced. The threshold rests on 122 HANNDS files plus a few more (none flagged;
+largest shares 23% and 30%, never both over 20% in one file): widen the test set if it ever misfires. Not changed: two or more piano tracks that really are two instruments still print as Piano 2.
+
+### Auto-Correct dialog (v22ze-352, 2026-12-09)
+
+Michael: Remove short rests off by default (on the Liszt bar 168 it made the beams a mixture of 1/8, 1/16 and 1/32; unticked they were
+even), and the program must not override a file's own hand split (HANNDS files). The 351 override in `_auto_correct_run` is gone. The
+Separate hands box in `_auto_correct_score` is always selectable: ticked when the file has no two parts or its two parts are not hands
+(`_parts_are_hands`), unticked otherwise, with a red caution saying what counts as a right and a left hand. A tick on a file with two
+parts is deliberate, so `_auto_correct_run(..., confirmed=True)` skips the "already on two staffs" question. Idea not built: Remove Short
+Rests skipping fast passages (stretch only gaps of a sixteenth or more), then it could be on again by default.
 
 ### Right-click help (idea 2026-12-03; for 0.4.3)
 
