@@ -7103,7 +7103,21 @@ class Song:
 
             # ── Step 2: group same-tick notes into chords ─────────────────────
             groups = []  # [(grid_tick, [notes...])]
+            # v22ze-351: one pitch cannot be written twice in a chord.  A pitch struck again inside the same slot (a repeated
+            # note, a tremolo) used to be merged into one note and the later strike was lost.  It now takes the next free
+            # 1/64 slot, so every strike is written.
+            _u64 = max(1, tpb // 16)
+            _slot_ps = {}
+            _last_slot = budget - _u64
+            _placed = []
             for q, n in snapped_notes:
+                _q = q
+                while n.pitch in _slot_ps.get(_q, ()) and _q + _u64 <= _last_slot:
+                    _q += _u64
+                _slot_ps.setdefault(_q, set()).add(n.pitch)
+                _placed.append((_q, n))
+            _placed.sort(key=lambda x: x[0])
+            for q, n in _placed:
                 if groups and groups[-1][0] == q:
                     groups[-1][1].append(n)
                 else:
@@ -18987,6 +19001,23 @@ def _soften_entry(e, song, max_notes, max_span, no_move=False):   # v22ze-348, 3
     return True
 
 
+def _parts_are_hands(song, ri, li):   # v22ze-351
+    """True if track ri looks like a right hand and li like a left hand.  A file whose two parts both reach across the keyboard
+    (share of the upper part below the lower part's median pitch, and of the lower part above the upper part's median, both 20% or more)
+    is not a hand split, whatever the tracks are called.  Real hand splits tested: 0-13% and 0-5%; the file that prompted this: 33% and 27%."""
+    try:
+        R = sorted(n.pitch for n in song.tracks[ri].notes)
+        L = sorted(n.pitch for n in song.tracks[li].notes)
+        if not R or not L:
+            return True
+        mr, ml = R[len(R) // 2], L[len(L) // 2]
+        below = sum(1 for p in R if p < ml) / float(len(R))
+        above = sum(1 for p in L if p > mr) / float(len(L))
+        return not (below >= 0.2 and above >= 0.2)
+    except Exception:
+        return True
+
+
 def _fix_chords_auto(song, rh_i, lh_i, max_notes, max_span, leave_out=True, rounds=2):   # v22ze-348, 349
     """Fix Chords without the window, the way a person does it by hand: fix all remaining, check again (a change can make another chord too
     big), and once more.  A line that was fixed in an earlier round and is flagged again (a note passed back and forth between the hands) has
@@ -25931,7 +25962,14 @@ class MidisoftStudio:
         if not (sep or rsr or chords or fix):
             messagebox.showinfo("Auto-Correct Score", "Nothing was ticked, so nothing was done.", parent=self.root)
             return
-        if sep and not self._grand_staff_guard("Auto-Correct Score"):
+        _forced = ""
+        if not sep and (fix or chords):   # v22ze-351: two tracks that are not really a right and a left hand
+            _ri0, _li0 = _hand_tracks(self.song)
+            if _ri0 is not None and _li0 is not None and not _parts_are_hands(self.song, _ri0, _li0):
+                sep = True
+                _forced = ("The two parts of this file both reach across the keyboard, so they are not a right and a left hand. "
+                           "The hands were separated first, because checking and Fix Chords would otherwise have judged chords that mix both hands.")
+        if sep and not _forced and not self._grand_staff_guard("Auto-Correct Score"):   # v22ze-351: no question when the program itself found the parts are not hands
             return
         try:
             self.root.config(cursor="watch")
@@ -25941,7 +25979,7 @@ class MidisoftStudio:
         try:
             before = _copy.deepcopy(self.song)
             work = _copy.deepcopy(self.song)
-            did = []
+            did = [_forced] if _forced else []
             if sep:
                 params = {'quantize_strength': 0, 'detect_tempo': False, 'detect_timesig': False,
                           'preserve_hands': False, 'correct_pedal_durations': False,

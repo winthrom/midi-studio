@@ -607,6 +607,17 @@ the top bass note to the right hand over a roll sign, because rolls are rare. Ch
 and moved 36 -> 55, no wide groups left in the left hand. Not done: the Score still draws a spread chord at its true ticks; the 20-tick
 chord window itself is unchanged.
 
+### LilyPond repeats and parts that are not hands (v22ze-351, 2026-12-09)
+
+Michael's Liszt1-1.mid (4 piano tracks, 7,262 notes). (1) to_ly lost 112 notes: a pitch struck twice inside one slot was written once
+(a chord holds a pitch once). Step 2 of build_measure_str now moves the later strike to the next free 1/64 slot; the export writes all
+7,262 notes (checked by compiling with LilyPond and comparing with the song bar by bar). (2) Tracks 0 and 1 each held low and high
+notes, but two piano tracks in a row count as a hand pair (the Score and the export agree on that), so with Separate hands unticked Auto's
+Fix Chords took mixed chords for impossible ones and left out or moved notes. `_parts_are_hands` (20% or more of each part across the
+other's median means not hands; real splits tested at 0-13% / 0-5%, this file 33% / 27%) makes Auto separate the hands first and say so;
+the "already on two staves" question is not asked then. The threshold rests on a handful of files: widen the test set if it ever
+misfires. Not changed: two or more piano tracks that really are two instruments still print as Piano 2.
+
 ### Right-click help (idea 2026-12-03; for 0.4.3)
 
 Michael's idea: a real right-click (button 3) on a button or tab opens the User Guide at its section, like F1 does in a
