@@ -682,3 +682,15 @@ Scoring rule for everything above: report each result as a mean with one standar
 from repeated draws of the pieces (bootstrap), and compare methods on the same draws.
 
 Every one of these changes the written score only, keeps the sound as recorded, works with Undo, and says it is a suggestion.
+
+### Split pitch moved to Separate Hands (v22ze-354, 2026-12-12)
+
+The Score toolbar no longer has the **Split pitch** box (a relic: it changed only how a one-track file was drawn, and it was undocumented).
+`self._split_var` still exists at 0 for the drawing code (`_draw_chords`, rests), so one-track files are still drawn at the automatic split.
+The Separate Hands window has it under "By pitch and reach only" (usable only with that choice): a count from middle C (+1 = D4, -1 = B3,
++1/2 = C#4, -1-1/2 = Bb3, a note name also works) or a click on a small keyboard (C3 to B5); "Let the program decide" = 0.
+`_split_text_to_midi` / `_split_midi_to_text` / `_split_note_name` do the counting (tests round-trip every pitch 40-89).  `_FC_OPTS["split"]` is
+the MIDI pitch, 0 = none.  `_separate_hands` runs `_hand_split_apply(result, ri, li, split)` after the normal split when the choice is 0 and the
+pitch is above 0: notes at or above go to the right hand, the rest to the left (via `_easy_apply`, staff only; tie continuations follow their
+first note).  The Auto dialog does not use it.  The program's own split (`_find_split_pitch_for_track`, the Separate Hands search) never reads
+the key.  Tests: tests/test_split_pitch_354.py.

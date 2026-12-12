@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v353
+subtitle: For MIDI Studio 0.4.3-dev v354
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -349,6 +349,14 @@ Press **Run**. When it is done, the program shows the same report as **Compare w
     - **Widest stretch of one hand**, in semitones (a semitone is the distance between neighbouring piano keys; 12 is one octave). The standard value is **12**. It can be raised for large hands (up to 30) or lowered for small hands such as a child's (down to 6).
     - **Most notes one hand plays at once.** The standard value is **5**, one per finger. It cannot go above 5. Lower it if a hand is injured, for example to 4, or to 1 for one finger.
 - **It follows the hands.** By default it tracks where each hand has been from note to note, as well as pitch and reach (an idea from the HANNDS data set, github.com/cemfi/hannds, MIT licence). On the odd-numbered half of the HANNDS files (61 pieces whose right and left hands were marked by people) about 93 notes in 100 ended up in the same hand as the person's marking, against about 86 with pitch and reach alone. The window still lets you choose pitch and reach only, or follow only where the split looks wrong, or a fourth choice, **Follow the hands, and keep each hand within its reach (new, try it)**. That one moves a note to the other hand when its own hand would have to span more than the stretch setting within half a beat, the note is the one nearest the other hand, and the other hand is playing at the same moment and can reach it. On the HANNDS files it removed about 5 in 100 of the remaining mistakes, but on one real piece that had been corrected by hand it made things worse, so try it and compare with **Edit ▸ Undo**. The stretch setting is used by pitch and reach and by this choice, not by plain follow. Your choice is not remembered the next time you start the program.
+- **Split pitch (only with "By pitch and reach only").** Choose that way and the line **Right hand starts at** becomes usable. Every note from that key up goes to the right hand and every note below it to the left, whatever the program would have decided. Click a key on the small keyboard, or type a count from middle C: **+1** is D (the next white key up), **+2** is E, **-1** is B below, **-2** is A. A half step is the black key beside a white key: **+1/2** is C#, **+1-1/2** is D#, **-1-1/2** is B flat. **0** is middle C itself. A note name such as D4 or Bb3 works too, and **Let the program decide** (the word auto) goes back to the program's own choice. The box was once on the Score toolbar. A single fixed line suits only a piece that really divides at one pitch; Fix Chords can then move what a hand cannot reach. The program's own split does not look at the key.
+
+| Key | F3 | G3 | A3 | B3 | **C4** | D4 | E4 | F4 | G4 |
+|---|---|---|---|---|---|---|---|---|---|
+| Count | -4 | -3 | -2 | -1 | **0** | +1 | +2 | +3 | +4 |
+
+Black keys are half a step between: C#4 is +1/2, D#4 is +1-1/2, Bb3 is -1-1/2. There is no black key between E and F, or between B and C.
+
 - **Chords of more than five notes, or too wide.** No hand has six fingers. When the split is finished, the program tells you how many measures hold chords one hand of that size cannot play, and **asks whether to open Fix Chords**.
 - **It does not change how the music sounds.** Every note keeps its original start, length and loudness. Pedal markings are kept. Other instruments in the file, such as drums and bass, are left exactly as they were. Only the piano part is split.
 - If the file is already on two staffs, the program asks before splitting it again.

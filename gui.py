@@ -12111,46 +12111,9 @@ class ScoreView(tk.Frame):
         self._caution_on = False   # v22ze-293: shown only while the file is one keyboard track
         # Manual hand-split override (MIDI pitch; 0 = auto gap detection)
         tk.Frame(tb, width=1, bg="#aaa").pack(side=tk.LEFT, fill=tk.Y, padx=6, pady=2)
-        tk.Label(tb, text="Split pitch:", bg="#e8e8e0").pack(side=tk.LEFT)
+        # v22ze-354: the Split pitch box moved into Fix File > Separate Hands (By pitch and reach only).  The Score still draws a one-track
+        # file split at the automatic point; this variable stays, at 0 (= automatic), for the drawing code that reads it.
         self._split_var = tk.IntVar(value=0)
-        sp = tk.Spinbox(
-            tb,
-            from_=0,
-            to=127,
-            textvariable=self._split_var,
-            width=4,
-            command=self._draw,
-        )
-        sp.pack(side=tk.LEFT, padx=2)
-        sp.bind("<Return>", lambda e: self._draw())
-        tk.Label(tb, text="(0=auto)", bg="#e8e8e0", font=("TkDefaultFont", 8)).pack(side=tk.LEFT)
-        # v22ze-66 fix: user feedback -- this control's units (a raw MIDI
-        # pitch 0-127, the fixed line above which notes render in the
-        # treble staff) were easy to confuse with the completely
-        # different "max hand span" setting (semitones of INTERVAL, not
-        # an absolute pitch) used by Rationalize/Separate Hands. Both
-        # happen to land near similar practical values for a typical
-        # piece (e.g. ~55, just below middle C), which made the mix-up
-        # easy: this is a live, per-note DISPLAY split point (every note
-        # >= this pitch draws in treble, no matter what else is on the
-        # page), not a span-based reassignment computed once, so 1
-        # pushes nearly everything up (pitch 1 is close to the bottom of
-        # the MIDI range) rather than doing anything resembling a
-        # semitone-span split.
-        _tt(
-            sp,
-            "Manual staff-split PITCH (0-127), not a hand-span setting.\n"
-            "Every note at or above this MIDI pitch draws in the treble\n"
-            "staff; everything below draws in the bass staff. This is a\n"
-            "live display override, recomputed on every redraw -- it\n"
-            "does not change any note data.\n\n"
-            "0 = auto (gap-detection picks a sensible split per chord).\n"
-            "A typical manual value is around 55-60 (just below middle C).\n\n"
-            "This is a different setting from \u201cMax hand span\u201d in the\n"
-            "Rationalize Score dialog or Fix File \u25b8 Separate Hands, which\n"
-            "measures the INTERVAL (in semitones) a hand can comfortably\n"
-            "reach, not a fixed pitch line.",
-        )
         # v22ze-205: rests shorter than a quarter note are hidden unless this box is ticked
         self._short_rests_var = tk.BooleanVar(value=False)
         _srb = tk.Checkbutton(tb, text="Short rests", variable=self._short_rests_var, bg="#e8e8e0",
@@ -17651,7 +17614,7 @@ import copy as _copy
 
 
 # v22ze-171: chord thinning (used by Edit > Fix Chords...)
-_FC_OPTS = {"thumb": True, "hands": 1}   # v22ze-258: hands 0 pitch and reach, 1 follow everywhere, 2 follow where it looks wrong; v22ze-344: 1 is the default
+_FC_OPTS = {"thumb": True, "hands": 1, "split": 0}   # v22ze-258: hands 0 pitch and reach, 1 follow everywhere, 2 follow where it looks wrong; v22ze-344: 1 is the default
 _FC_OPTS_UNUSED = None   # v22ze-249: Fix Chords option "thumb on two neighbouring keys"
 _WHITE_PC = {0, 2, 4, 5, 7, 9, 11}
 
@@ -18533,6 +18496,99 @@ def _hand_follow_apply(song, rh_i, lh_i, near=None):
         return (i < len(near) and near[i] - n.tick <= win) or (i > 0 and n.tick - near[i - 1] <= win)
     fig = [(ti, n) for (ti, n), h in zip(heads, hands) if h == "R" and _in(n)]
     mel = [(ti, n) for (ti, n), h in zip(heads, hands) if h == "L" and _in(n)]
+    plan = [{"figure": fig, "melody": mel, "fig_hand": rh_i, "mel_hand": lh_i}]
+    return _easy_apply(song, plan, lambda e: True)
+
+
+# ── Split pitch: counting from middle C (v22ze-354) ──────────────────────────
+# The person counts white keys from middle C (C4, MIDI 60): +1 is D4, +2 is E4 ... and -1 is B3, -2 is A3 ...
+# A half step is the black key beside a white key: +1/2 is C#4, +1-1/2 is D#4, -1-1/2 is Bb3.  Note names (D4, Bb3, C#4) work too.
+_SPLIT_WHITE = (0, 2, 4, 5, 7, 9, 11)
+_SPLIT_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+_SPLIT_FLATS = {"C#": "Db", "D#": "Eb", "F#": "Gb", "G#": "Ab", "A#": "Bb"}
+
+
+def _split_note_name(m):
+    """'C4' for 60; 'C#4 / Db4' for a black key."""
+    n = _SPLIT_NAMES[m % 12]
+    o = m // 12 - 1
+    return "%s%d" % (n, o) if n not in _SPLIT_FLATS else "%s%d / %s%d" % (n, o, _SPLIT_FLATS[n], o)
+
+
+def _split_midi_to_text(m):
+    """The counting text for a MIDI pitch: 60 -> '0', 62 -> '+1', 61 -> '+½', 59 -> '-1', 58 -> '-1½'.  0 (auto) -> 'auto'."""
+    if not m:
+        return "auto"
+    white = (m % 12) in _SPLIT_WHITE
+    if m >= 60:
+        k = sum(1 for p in range(60, m) if (p % 12) in _SPLIT_WHITE)
+        v = k if white else k - 0.5
+    else:
+        if white:
+            v = -sum(1 for p in range(m, 60) if (p % 12) in _SPLIT_WHITE)
+        else:
+            v = -sum(1 for p in range(m + 1, 60) if (p % 12) in _SPLIT_WHITE) - 0.5
+    if v == 0:
+        return "0"
+    whole = int(abs(v))
+    txt = ("%d" % whole if whole else "") + ("½" if abs(v) - whole else "")
+    return ("+" if v > 0 else "-") + txt
+
+
+def _split_text_to_midi(text):
+    """(pitch, "") for what the person typed, 0 for auto, or (None, reason).  Counting: '+1', '-1', '+1/2', '1½', '-1-1/2';
+    note names: 'D4', 'Bb3', 'C#4'.  The right hand starts at the pitch."""
+    import re as _re
+    t = str(text or "").strip().lower().replace("−", "-").replace("½", " 1/2").replace("♯", "#").replace("♭", "b")
+    if t in ("", "auto"):
+        return 0, ""
+    m = _re.fullmatch(r"([a-g])([#b]?)(-?\d)", t)
+    if m:
+        base = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}[m.group(1)]
+        p = 12 * (int(m.group(3)) + 1) + base + {"#": 1, "b": -1, "": 0}[m.group(2)]
+        return (p, "") if 24 <= p <= 108 else (None, "That note is outside the keyboard.")
+    sign, whole, frac = 1, 0, 0.0
+    m = _re.fullmatch(r"([+-]?)\s*(\d+)?\s*(?:[-+ ]?\s*(\d+)\s*/\s*(\d+))?", t)
+    if not m or (m.group(2) is None and m.group(3) is None):
+        return None, "Type a count from middle C such as +1, -1, +1/2, or a note name such as D4."
+    sign = -1 if m.group(1) == "-" else 1
+    whole = int(m.group(2) or 0)
+    if m.group(3) is not None:
+        if int(m.group(4)) == 0 or int(m.group(3)) * 2 != int(m.group(4)):
+            return None, "Only a half step (1/2) can be added."
+        frac = 0.5
+    if whole > 28:
+        return None, "That is too far from middle C."
+    if sign > 0:
+        p = 60 + 12 * (whole // 7) + _SPLIT_WHITE[whole % 7]
+        if frac:
+            if ((p + 1) % 12) in _SPLIT_WHITE:
+                return None, "There is no black key above that white key."
+            p += 1
+    else:
+        if whole == 0:
+            return None, "Nothing lies between middle C and the B below it."
+        p, k = 60, 0
+        while k < whole:
+            p -= 1
+            if (p % 12) in _SPLIT_WHITE:
+                k += 1
+        if frac:
+            if ((p - 1) % 12) in _SPLIT_WHITE:
+                return None, "There is no black key below that white key."
+            p -= 1
+    return p, ""
+
+
+def _hand_split_apply(song, rh_i, lh_i, split):
+    """v22ze-354: every note at or above `split` (a MIDI pitch) goes to the right hand and every note below it to the left.  Staff only:
+    time, length and loudness are kept, and a tied piece goes with its first note.  Returns the number of notes moved."""
+    fig, mel = [], []
+    for ti in (rh_i, lh_i):
+        for n in song.tracks[ti].notes:
+            if getattr(n, "articulation", "") == "tie_continuation":
+                continue
+            (fig if n.pitch >= split else mel).append((ti, n))
     plan = [{"figure": fig, "melody": mel, "fig_hand": rh_i, "mel_hand": lh_i}]
     return _easy_apply(song, plan, lambda e: True)
 
@@ -23660,6 +23716,10 @@ class MidisoftStudio:
                     _FC_OPTS["thumb"] = bool(thumb_var.get())   # v22ze-249
                 else:
                     _FC_OPTS["hands"] = int(hands_var.get())   # v22ze-258
+                    try:   # v22ze-354: only "By pitch and reach only" uses the split pitch; an empty or wrong box means 0
+                        _FC_OPTS["split"] = max(0, min(127, int(split_var.get()))) if _FC_OPTS["hands"] == 0 else 0
+                    except Exception:
+                        _FC_OPTS["split"] = 0
                     self._fc_avoid_rolls = bool(avoid_var.get())   # v22ze-201
             except Exception:
                 result[0] = (12, 5)
@@ -23683,6 +23743,74 @@ class MidisoftStudio:
         else:
             thumb_var = None
             hands_var = tk.IntVar(value=int(_FC_OPTS.get("hands", 1)))   # v22ze-258, 344
+            # v22ze-354: the Split pitch choice (moved here from the Score toolbar): a count from middle C, or click a key
+            split_var = tk.IntVar(value=int(_FC_OPTS.get("split", 0)))   # the MIDI pitch where the right hand starts; 0 = the program decides
+            split_txt = tk.StringVar(value=_split_midi_to_text(split_var.get()))
+            split_say = tk.StringVar(value="")
+            _split_ws, _kbw, _geo, _KW = [], [], {}, 16
+
+            def _split_on():
+                return int(hands_var.get()) == 0
+
+            def _split_say():
+                m = int(split_var.get() or 0)
+                if not _split_on():
+                    split_say.set("Used only with \u201cBy pitch and reach only\u201d.")
+                elif not m:
+                    split_say.set("Auto: the program decides. Or click a key, or type a count from middle C: +1 is D, -1 is B, +1/2 is C#.")
+                else:
+                    split_say.set("%s (%s): this note and every note above it go to the right hand, every note below it to the left."
+                                  % (_split_note_name(m), _split_midi_to_text(m)))
+
+            def _kb_draw():
+                if not _kbw:
+                    return
+                c = _kbw[0]
+                c.delete("all")
+                on, cur, wi, blacks = _split_on(), int(split_var.get() or 0), 0, []
+                for m in range(48, 84):
+                    if (m % 12) in _SPLIT_WHITE:
+                        x = wi * _KW
+                        c.create_rectangle(x, 0, x + _KW, 46, outline="#444",
+                                           fill=("#58a6ff" if (on and m == cur) else ("#f0f0f0" if on else "#8b949e")))
+                        if m % 12 == 0:
+                            c.create_text(x + _KW // 2, 38, text="C%d" % (m // 12 - 1), fill="#222", font=("TkDefaultFont", 7))
+                        if m == 60:
+                            c.create_oval(x + _KW // 2 - 3, 29, x + _KW // 2 + 3, 35, fill="#c62828", outline="")
+                        _geo[m] = (x, 0, x + _KW, 46)
+                        wi += 1
+                    else:
+                        blacks.append((m, wi * _KW - 5))
+                for m, x in blacks:
+                    c.create_rectangle(x, 0, x + 10, 27, outline="#000",
+                                       fill=("#58a6ff" if (on and m == cur) else ("#222" if on else "#555")))
+                    _geo[m] = (x, 0, x + 10, 27)
+
+            def _set_split(m):
+                split_var.set(int(m))
+                split_txt.set(_split_midi_to_text(int(m)))
+                _split_say()
+                _kb_draw()
+
+            def _kb_click(e):
+                if not _split_on():
+                    return
+                for m in sorted(_geo, key=lambda p: (p % 12) in _SPLIT_WHITE):   # black keys first: they lie on top
+                    x0, y0, x1, y1 = _geo[m]
+                    if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                        _set_split(m)
+                        return
+
+            def _split_typed(*_a):
+                p, err = _split_text_to_midi(split_txt.get())
+                if p is None:
+                    split_say.set(err)
+                    return
+                if int(split_var.get() or 0) != p:
+                    split_var.set(p)
+                _split_say()
+                _kb_draw()
+            split_txt.trace_add("write", _split_typed)
             hf = tk.LabelFrame(body, text=" How to decide the hands ", bg=BG, fg=FG,
                                font=("TkDefaultFont", 9), padx=10, pady=4)
             hf.grid(row=5, column=0, columnspan=2, padx=16, pady=(10, 0), sticky="we")
@@ -23692,6 +23820,33 @@ class MidisoftStudio:
                            (3, "Follow the hands, and keep each hand within its reach (new, try it)")):
                 tk.Radiobutton(hf, text=_t, value=_v, variable=hands_var, bg=BG, fg=FG, selectcolor="#21262d",
                                activebackground=BG, activeforeground=FG, anchor="w").pack(anchor="w")
+                if _v == 0:   # v22ze-354: the Split pitch choice, part of "By pitch and reach only"
+                    _sf = tk.Frame(hf, bg=BG)
+                    _sf.pack(anchor="w", padx=(24, 0), pady=(2, 0))
+                    _sl = tk.Label(_sf, text="Right hand starts at:", bg=BG, fg=FG)
+                    _sl.pack(side=tk.LEFT)
+                    _se = tk.Entry(_sf, textvariable=split_txt, width=7)
+                    _se.pack(side=tk.LEFT, padx=4)
+                    _sb = tk.Button(_sf, text="Auto", command=lambda: _set_split(0), relief=tk.FLAT, padx=6, pady=1,
+                                    bg="#21262d", fg=FG, activebackground="#30363d", activeforeground=FG)
+                    _sb.pack(side=tk.LEFT, padx=4)
+                    tk.Label(hf, textvariable=split_say, bg=BG, fg=MUTED, font=("TkDefaultFont", 8), anchor="w",
+                             wraplength=430, justify=tk.LEFT).pack(anchor="w", padx=(24, 0))
+                    _kb = tk.Canvas(hf, width=_KW * 21 + 2, height=48, bg=BG, highlightthickness=0)
+                    _kb.pack(anchor="w", padx=(24, 0), pady=(2, 4))
+                    _kb.bind("<Button-1>", _kb_click)
+                    _kbw.append(_kb)
+                    _split_ws.extend([_sl, _se, _sb])
+            def _sync_split(*_a):   # v22ze-354: the box is part of "By pitch and reach only", so only that choice uses it
+                for _w in _split_ws:
+                    try:
+                        _w.configure(state=(tk.NORMAL if _split_on() else tk.DISABLED))
+                    except Exception:
+                        pass
+                _split_say()
+                _kb_draw()
+            hands_var.trace_add("write", _sync_split)
+            _sync_split()
             tk.Label(hf, text="Follow the hands tracks where each hand is from note to note.  Idea from HANNDS\n"
                      "(github.com/cemfi/hannds, MIT licence).  The stretch above is used by \'pitch and reach\' and \'within its reach\',\n"
                      "not by plain follow.  Edit > Undo takes it back.", bg=BG, fg=MUTED,
@@ -23707,6 +23862,12 @@ class MidisoftStudio:
                 for _w in body.winfo_children():
                     if isinstance(_w, tk.Label) and str(_w.cget("fg")) == MUTED:
                         _w.grid_remove()
+                try:   # v22ze-354: also the long hint under the hand choices (not the line that says what the split pitch means)
+                    for _w in hf.winfo_children():
+                        if isinstance(_w, tk.Label) and str(_w.cget("fg")) == MUTED and not str(_w.cget("textvariable")):
+                            _w.pack_forget()
+                except Exception:
+                    pass
         except Exception:
             pass
         try:
@@ -23946,6 +24107,10 @@ class MidisoftStudio:
                     _hand_follow_apply(result, _ri, _li, near=(_hand_suspects(result, _ri, _li) if _mode == 2 else None))
                     if _mode == 3:   # v22ze-345
                         _hand_reach_apply(result, _ri, _li, span=int(_hand_opts[0]))
+            if _mode == 0 and int(_FC_OPTS.get("split", 0)) > 0:   # v22ze-354: the person's own split pitch
+                _ri, _li = _hand_tracks(result)
+                if _ri is not None and _li is not None:
+                    _hand_split_apply(result, _ri, _li, int(_FC_OPTS["split"]))
             after = _copy.deepcopy(result.tracks)
             after_map = _copy.deepcopy(result.rationalized_measure_map)
             action = RationalizationAction(
