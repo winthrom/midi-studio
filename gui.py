@@ -17562,6 +17562,90 @@ def _tt(widget, text, delay=500):
     return widget
 
 
+# ── Right-click help on buttons and tabs (v22ze-353) ─────────────────────────
+# Each entry: the text on the button or tab (lower case, spaces collapsed, "..." left off) -> (guide section, one line).
+_HELP_TOP = "the-row-of-buttons-across-the-top"
+_HELP_SCORE = "buttons-at-the-top-of-the-score"
+_HELP_TABS = "the-editing-tabs"
+_HELP_VIEWS = "four-ways-of-looking-at-the-music"
+_HELP_TOPICS = {
+    "⏮": (_HELP_TOP, "Go back to the beginning."),
+    "◀◀": (_HELP_TOP, "Jump back one measure."),
+    "▶▶": (_HELP_TOP, "Jump forward one measure."),
+    "▶ play": (_HELP_TOP, "Start or pause the music. The space bar does the same."),
+    "⏹ stop": (_HELP_TOP, "Stop the music."),
+    "⏺ rec": (_HELP_TOP, "Record from a MIDI keyboard connected to the computer. You do not need this just to listen."),
+    "click: off": (_HELP_TOP, "Turn the metronome click on or off during playback."),
+    "click: on": (_HELP_TOP, "Turn the metronome click on or off during playback."),
+    "+ track": (_HELP_TOP, "Add a new empty instrument line."),
+    "♫ score": (_HELP_VIEWS, "Show the music as printed notation."),
+    "♬ roll": (_HELP_VIEWS, "Show the music as a piano roll."),
+    "📋 list": (_HELP_VIEWS, "Show every note and event in a list."),
+    "🎚 mixer": (_HELP_VIEWS, "Show the volume of each instrument, with mute and solo."),
+    "▶ sel": (_HELP_TOP, "Play only the measures typed in the two Sel boxes, to practise one passage."),
+    "zoom +": (_HELP_SCORE, "Make the score bigger."),
+    "zoom −": (_HELP_SCORE, "Make the score smaller."),
+    "fit width +": (_HELP_SCORE, "Show one fewer measure across the screen."),
+    "fit width −": (_HELP_SCORE, "Show one more measure across the screen."),
+    "space +": (_HELP_SCORE, "Move the staffs further apart."),
+    "space −": (_HELP_SCORE, "Move the staffs closer together."),
+    "pedal marks": (_HELP_SCORE, "Show or hide the Ped. marks that come from the recorded sustain pedal."),
+    "short rests": (_HELP_SCORE, "Show the rests shorter than a quarter note, which are normally hidden."),
+    "follow: page": (_HELP_SCORE, "While playing, the score stays still while the red line crosses a page, then turns the page."),
+    "follow: smooth": (_HELP_SCORE, "While playing, the score slides under the red line."),
+    "note/rest": (_HELP_TABS, "Choose a length for the selected notes, or add notes by clicking."),
+    "accidental": (_HELP_TABS, "Choose a sharp, flat or natural for the selected notes."),
+    "dynamics": (_HELP_TABS, "Choose how loud (p, mf, f ...) at the first selected note."),
+    "articulation": (_HELP_TABS, "Choose a mark such as staccato, tenuto or portato for the selected notes."),
+    "measures": (_HELP_TABS, "Insert, delete or cut a measure."),
+    "move": (_HELP_TABS, "Move the selected notes earlier or later, or remove a rest."),
+    "clef": (_HELP_TABS, "Change a clef inside the piece. The sound does not change."),
+    "octave": (_HELP_TABS, "Show high or low notes with an 8va, 8vb, 15ma or 15mb mark."),
+    "select": (_HELP_TABS, "Turn editing on, delete the selected notes, or move them to the other staff."),
+    "apply to selection": (_HELP_TABS, "Apply the values picked on the tabs to the selected notes, as one step that Undo takes back."),
+}
+_HELP_BUTTON_CLASSES = ("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton", "Menubutton")
+
+
+def _help_key(text):
+    """The form of a button's text used as the key in _HELP_TOPICS."""
+    t = " ".join(str(text or "").replace("…", "").replace("...", "").split()).casefold()
+    return t
+
+
+def help_topic_for(text):
+    """(guide section, one line) for the text on a button or tab, or None."""
+    return _HELP_TOPICS.get(_help_key(text))
+
+
+def _help_widget_topic(w, x=None, y=None, skip_own_tab_menu=False):
+    """The help entry for the widget under the pointer: a button's own text, or the text of the notebook tab at (x, y).
+    Returns (title, section, line) or None.  skip_own_tab_menu: leave a tab whose right-click already has a menu of its own."""
+    try:
+        cls = w.winfo_class()
+    except Exception:
+        return None
+    text = None
+    try:
+        if cls in _HELP_BUTTON_CLASSES:
+            tv = str(w.cget("textvariable"))
+            text = w.getvar(tv) if tv else w.cget("text")
+        elif cls == "TNotebook" and x is not None:
+            idx = w.index("@%d,%d" % (x, y))
+            if skip_own_tab_menu and w.bind("<Button-3>") and idx == len(w.tabs()) - 1:
+                return None
+            text = w.tab(idx, "text")
+    except Exception:
+        return None
+    if not text:
+        return None
+    hit = help_topic_for(text)
+    if hit is None:
+        return None
+    title = " ".join(str(text).replace("…", "").split())
+    return title, hit[0], hit[1]
+
+
 # ── Rationalization undo/redo support ────────────────────────────────────────
 import copy as _copy
 
@@ -19884,6 +19968,7 @@ class MidisoftStudio:
         root.configure(bg="#0d1117")
         self._build_menu(); self._build_toolbar(); self._build_track_area()
         self._build_status(); self._update_title(); self._update_status()
+        self._install_help_bindings()   # v22ze-353
         root.protocol("WM_DELETE_WINDOW",self._on_quit)
         root.bind("<Control-r>", lambda e: self._rationalize_score())
         root.bind("<Control-z>", lambda e: self._undo())
@@ -20018,6 +20103,52 @@ class MidisoftStudio:
                           fill="#ff3333", width=2, dash=(4,3), tags="ov_playhead")
 
     # ── Menu ──────────────────────────────────────────────────────────────────
+    # ── Right-click help on buttons and tabs (v22ze-353) ─────────────────────
+    def _install_help_bindings(self):
+        """Right-click (or the middle button, or Control-click where the system turns that into a right-click) on a button
+        or tab offers the User Guide at its section; F1 with the pointer over one opens it straight away."""
+        try:
+            for seq in ("<Button-3>", "<Button-2>"):
+                self.root.bind_all(seq, self._help_click, add="+")
+            self.root.bind_all("<F1>", self._help_f1, add="+")
+        except Exception:
+            pass
+
+    def _help_open(self, section, parent=None):
+        res = None
+        try:
+            self._let_browser_in_front(parent or self.root)
+            res = self._open_user_guide(section)
+        except Exception:
+            pass
+        if res not in ("section", "page1", "online"):
+            messagebox.showinfo("Help", "I could not open the User Guide (MIDI-Studio-User-Guide.pdf in the docs folder).",
+                                parent=parent or self.root)
+
+    def _help_click(self, event):
+        hit = _help_widget_topic(event.widget, getattr(event, "x", None), getattr(event, "y", None), skip_own_tab_menu=True)
+        if hit is None:
+            return
+        title, section, line = hit
+        menu = TkPopupMenu(self.root, tearoff=0)
+        menu.add_command(label=line, command=lambda: None)
+        menu.add_command(label="Open the User Guide: %s" % title, command=lambda: self._help_open(section))
+        _popup_menu_safe(menu, event.x_root, event.y_root)
+
+    def _help_f1(self, event=None):
+        try:
+            x, y = self.root.winfo_pointerxy()
+            w = self.root.winfo_containing(x, y)
+            if w is None:
+                return
+            hit = _help_widget_topic(w, x - w.winfo_rootx(), y - w.winfo_rooty())
+        except Exception:
+            return
+        if hit is None:
+            return
+        self._help_open(hit[1])
+        return "break"
+
     def _build_menu(self):
         # v22ze-56 fix: replaced the native root.config(menu=...) menu bar
         # (and every tk.Menu cascade under it) with TkMenuBar/TkPopupMenu —

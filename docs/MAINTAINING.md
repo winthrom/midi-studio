@@ -627,13 +627,17 @@ Separate hands box in `_auto_correct_score` is always selectable: ticked when th
 parts is deliberate, so `_auto_correct_run(..., confirmed=True)` skips the "already on two staffs" question. Idea not built: Remove Short
 Rests skipping fast passages (stretch only gaps of a sixteenth or more), then it could be on again by default.
 
-### Right-click help (idea 2026-12-03; for 0.4.3)
+### Right-click help (v22ze-353, 2026-12-11; menu items not done)
 
-Michael's idea: a real right-click (button 3) on a button or tab opens the User Guide at its section, like F1 does in a
-window. On Linux Tk draws its own menus, so the same works on menu items (bind `<Button-3>` and `<F1>` on the menu
-and use `menu.index("active")`; a posted menu holds the keyboard, which is why F1 does nothing there now). On Windows
-and macOS the menus are the system's and Tk gets no such events, so a menu item cannot do it there; use a "Guide" entry
-at the foot of each menu instead. NOT YET TRIED. Buttons and tabs are ordinary widgets and work everywhere.
+Built for buttons and tabs. `_HELP_TOPICS` in gui.py maps the text on a button or tab (lower case, spaces collapsed, "..." left off)
+to a guide section and a one-line explanation; `help_topic_for` / `_help_widget_topic` look it up; `MidisoftStudio._install_help_bindings`
+binds `<Button-3>`, `<Button-2>` and `<F1>` with `bind_all`, so every window of the program is covered, dialogs included. A dialog's own
+F1 (`_dialog_help_button`) runs first and wins. Not bound: Control-Button-1. On Windows and Linux that click also presses the button.
+Tk on macOS is expected to deliver Control-click as Button-2, so the Mac case needs a test on real hardware. The last tab of the editing
+tabs already has a right-click menu of its own (`_tab_menu`), so right-click leaves it alone; F1 still reaches it. To add a button: put
+its text in `_HELP_TOPICS` (tests/test_right_click_help_353.py checks that each key is a real button text and each section a guide heading).
+Not done: menu items. The menus are `TkPopupMenu` rows (Labels, same on every system), so a right-click on a row could show the same box,
+but a posted menu holds the grab, so it needs its own care; and the "Guide" entry at the foot of each menu.
 
 ### Cleanup after 0.4.2 (agreed 2026-11-21; not a feature, not security)
 
