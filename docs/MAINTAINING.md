@@ -694,3 +694,11 @@ the MIDI pitch, 0 = none.  `_separate_hands` runs `_hand_split_apply(result, ri,
 pitch is above 0: notes at or above go to the right hand, the rest to the left (via `_easy_apply`, staff only; tie continuations follow their
 first note).  The Auto dialog does not use it.  The program's own split (`_find_split_pitch_for_track`, the Separate Hands search) never reads
 the key.  Tests: tests/test_split_pitch_354.py.
+
+### Separate Hands window height (v22ze-355, 2026-12-12)
+
+Build 354 put a keyboard into the Separate Hands window, which made it taller than the window the program's own fitter allows (60 % of the
+screen height, 40 % of its width; the fitter runs about 0.7 s after the window opens and re-wraps the text at that width), so the bottom of the
+content overlapped the keyboard.  `_ask_separate_hands_options` now checks at 0.9 s and 1.7 s: if the content (`winfo_reqheight`) is taller than the
+window, it hides the small grey hint lines (not the split-pitch line, which has a textvariable).  The check at build time alone was not enough,
+because the content grows when the fitter narrows the window.

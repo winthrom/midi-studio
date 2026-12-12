@@ -23870,6 +23870,29 @@ class MidisoftStudio:
                     pass
         except Exception:
             pass
+        def _squeeze():   # v22ze-355: the window is fitted to the screen after it opens; when the content is taller than the window, the grey hints go
+            try:
+                if not dlg.winfo_exists():
+                    return
+                dlg.update_idletasks()
+                if dlg.winfo_reqheight() <= dlg.winfo_height() + 2:
+                    return
+
+                def _hints(w):
+                    for c in w.winfo_children():
+                        if isinstance(c, tk.Label) and str(c.cget("fg")) == MUTED and not str(c.cget("textvariable")):
+                            yield c
+                        yield from _hints(c)
+                for _w in list(_hints(dlg)):
+                    _m = _w.winfo_manager()
+                    if _m == "grid":
+                        _w.grid_remove()
+                    elif _m == "pack":
+                        _w.pack_forget()
+            except Exception:
+                pass
+        for _ms in (900, 1700):
+            dlg.after(_ms, _squeeze)
         try:
             dlg.grab_set()
         except Exception:
