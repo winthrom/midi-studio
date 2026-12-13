@@ -720,3 +720,14 @@ passes the same tests without fluidsynth), sets `HOMEBREW_NO_AUTO_UPDATE`, `HOME
 and has its own `timeout-minutes: 8` with `continue-on-error: true`, so a slow Homebrew step ends early and the tests still run.
 Not touched: `macos.yml` and `packaging/macos/fetch_payload.sh`, which build the Apple silicon release and do need fluidsynth.
 If a macOS test starts to need fluidsynth, add it back to the `brew install` line there.  Tests: tests/test_ci_macos_357.py.
+
+### Intel Mac build, second try (v22ze-358, 2026-12-13)
+
+357's `brew pin cmake` did not stop "Upgrading fluid-synth dependency: cmake (4.4.3 -> 4.5.1)" on `macos-15-intel`.  The `intel` job now has a step
+before the fetch step that installs fluid-synth without Homebrew's dependency handling: `brew deps fluid-synth` minus cmake, installed as
+named formulae (ready-made packages), then `pkgconf gcem`, then `brew install --ignore-dependencies fluid-synth`, which compiles fluid-synth
+with the cmake already on the runner if there is no package for it.  Every command ends in `|| true`, so if this step fails the fetch step
+still runs (`fetch_payload.sh`: `brew list fluidsynth || brew install fluidsynth`; with `HOMEBREW_NO_INSTALL_UPGRADE` an already installed
+fluid-synth is left alone).  The log prints the runtime dependency list and the cmake and fluid-synth versions afterwards.  NOT TRIED on a real
+Intel runner.  If cmake is still upgraded, the next step is to bundle libfluidsynth from a release of our own instead of from Homebrew.
+Tests: tests/test_ci_intel_358.py.

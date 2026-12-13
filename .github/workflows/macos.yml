@@ -103,6 +103,7 @@ jobs:
     if: ${{ github.ref_type == 'branch' }}
     runs-on: macos-15-intel
     continue-on-error: true
+    timeout-minutes: 60   # v22ze-357: a hard limit; this job is experimental
     steps:
       - uses: actions/checkout@v5
 
@@ -116,8 +117,28 @@ jobs:
           python test_audio_backend.py
           python test_app_resources.py
 
+      - name: Install FluidSynth without upgrading cmake   # v22ze-358: the pin of 357 did not hold, so Homebrew's own dependency handling is bypassed
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew list --versions cmake || true
+          deps="$(brew deps fluid-synth | grep -vx cmake | tr '\n' ' ')"
+          echo "runtime dependencies: $deps"
+          brew install $deps pkgconf gcem || true
+          brew install --ignore-dependencies fluid-synth || true
+          brew list --versions fluid-synth cmake || true
+
       - name: Fetch payload (FluidSynth libraries + soundfont)
-        run: bash packaging/macos/fetch_payload.sh
+        env:   # v22ze-357: keep the cmake that is already on the runner (brew would upgrade it and compile the new one from source)
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew pin cmake || true
+          brew list --versions cmake || true
+          bash packaging/macos/fetch_payload.sh
 
       - name: Add the Lions emblem (official builds only; skipped when the secret is not set)
         env:
