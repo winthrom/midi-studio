@@ -702,3 +702,12 @@ screen height, 40 % of its width; the fitter runs about 0.7 s after the window o
 content overlapped the keyboard.  `_ask_separate_hands_options` now checks at 0.9 s and 1.7 s: if the content (`winfo_reqheight`) is taller than the
 window, it hides the small grey hint lines (not the split-pitch line, which has a textvariable).  The check at build time alone was not enough,
 because the content grows when the fitter narrows the window.
+
+### Split pitch window (v22ze-356, 2026-12-12)
+
+354 and 355 put the keyboard and entry inside the Separate Hands window.  On a screen of about 770 px the program's fitter caps a dialog at
+60 % of the screen height (466 px), so the last two choices were pushed out of sight; 355's hint hiding was not enough.  The Split pitch choice now
+opens its own small window: `_split_pitch_dialog(parent, current, (BG, FG, MUTED))` (module level, returns the pitch or None), from a button
+on the same line as "By pitch and reach only".  The Separate Hands window is back to its 353 size.  The `_squeeze` hint hiding from 355 stays
+as a safety.  Tests: tests/test_split_window_356.py.  Rule kept: nothing wider or taller may go into that window without a screenshot at
+1366 x 768.

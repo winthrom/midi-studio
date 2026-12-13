@@ -18580,6 +18580,108 @@ def _split_text_to_midi(text):
     return p, ""
 
 
+def _split_pitch_dialog(parent, current, colors):
+    """v22ze-356: a small window to choose where the right hand starts: click a key, or type a count from middle C or a note name.
+    Returns the MIDI pitch, 0 for 'let the program decide', or None when cancelled."""
+    BG, FG, MUTED = colors
+    win = tk.Toplevel(parent)
+    win.title("Split pitch")
+    win.configure(bg=BG)
+    try:
+        win.transient(parent)
+        win.resizable(False, False)
+        win.geometry("+%d+%d" % (parent.winfo_rootx() + 30, parent.winfo_rooty() + 30))
+    except Exception:
+        pass
+    out = [None]
+    var = tk.IntVar(value=int(current or 0))
+    txt = tk.StringVar(value=_split_midi_to_text(var.get()))
+    say = tk.StringVar(value="")
+    KW, geo = 16, {}
+    tk.Label(win, text="Choose where the right hand starts. Every note from that key up goes to the right hand, every note below it to the left.",
+             bg=BG, fg=FG, wraplength=340, justify=tk.LEFT).pack(anchor="w", padx=12, pady=(10, 6))
+    row = tk.Frame(win, bg=BG)
+    row.pack(anchor="w", padx=12)
+    tk.Label(row, text="Right hand starts at:", bg=BG, fg=FG).pack(side=tk.LEFT)
+    ent = tk.Entry(row, textvariable=txt, width=7)
+    ent.pack(side=tk.LEFT, padx=4)
+    tk.Button(row, text="Auto", command=lambda: put(0), relief=tk.FLAT, padx=6, pady=1, bg="#21262d", fg=FG,
+              activebackground="#30363d", activeforeground=FG).pack(side=tk.LEFT, padx=4)
+    tk.Label(win, textvariable=say, bg=BG, fg=MUTED, wraplength=340, justify=tk.LEFT, font=("TkDefaultFont", 8)).pack(anchor="w", padx=12, pady=(2, 0))
+    cv = tk.Canvas(win, width=KW * 21 + 2, height=48, bg=BG, highlightthickness=0)
+    cv.pack(anchor="w", padx=12, pady=(4, 2))
+    tk.Label(win, text="Count the white keys from middle C (the red dot): +1 is D, +2 is E, -1 is B, -2 is A. A black key is a half step: "
+                       "+1/2 is C#, -1-1/2 is B flat. A note name such as D4 or Bb3 also works.",
+             bg=BG, fg=MUTED, wraplength=340, justify=tk.LEFT, font=("TkDefaultFont", 8)).pack(anchor="w", padx=12, pady=(0, 6))
+
+    def explain():
+        m = int(var.get() or 0)
+        say.set("Auto: the program decides where the hands divide." if not m else
+                "%s (%s): this note and every note above it go to the right hand." % (_split_note_name(m), _split_midi_to_text(m)))
+
+    def draw():
+        cv.delete("all")
+        cur, wi, blacks = int(var.get() or 0), 0, []
+        for m in range(48, 84):
+            if (m % 12) in _SPLIT_WHITE:
+                x = wi * KW
+                cv.create_rectangle(x, 0, x + KW, 46, outline="#444", fill="#58a6ff" if m == cur else "#f0f0f0")
+                if m % 12 == 0:
+                    cv.create_text(x + KW // 2, 38, text="C%d" % (m // 12 - 1), fill="#222", font=("TkDefaultFont", 7))
+                if m == 60:
+                    cv.create_oval(x + KW // 2 - 3, 29, x + KW // 2 + 3, 35, fill="#c62828", outline="")
+                geo[m] = (x, 0, x + KW, 46)
+                wi += 1
+            else:
+                blacks.append((m, wi * KW - 5))
+        for m, x in blacks:
+            cv.create_rectangle(x, 0, x + 10, 27, outline="#000", fill="#58a6ff" if m == cur else "#222")
+            geo[m] = (x, 0, x + 10, 27)
+
+    def put(m):
+        var.set(int(m))
+        txt.set(_split_midi_to_text(int(m)))
+        explain()
+        draw()
+
+    def click(e):
+        for m in sorted(geo, key=lambda p: (p % 12) in _SPLIT_WHITE):   # black keys first: they lie on top
+            x0, y0, x1, y1 = geo[m]
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                put(m)
+                return
+
+    def typed(*_a):
+        p, err = _split_text_to_midi(txt.get())
+        if p is None:
+            say.set(err)
+            return
+        if int(var.get() or 0) != p:
+            var.set(p)
+        explain()
+        draw()
+
+    def ok():
+        p, _err = _split_text_to_midi(txt.get())
+        out[0] = int(var.get() or 0) if p is None else p
+        win.destroy()
+    txt.trace_add("write", typed)
+    cv.bind("<Button-1>", click)
+    bar = tk.Frame(win, bg=BG)
+    bar.pack(pady=(0, 10))
+    tk.Button(bar, text="OK", width=8, command=ok).pack(side=tk.LEFT, padx=6)
+    tk.Button(bar, text="Cancel", width=8, command=win.destroy).pack(side=tk.LEFT, padx=6)
+    explain()
+    draw()
+    try:
+        win.grab_set()
+        ent.focus_set()
+    except Exception:
+        pass
+    parent.wait_window(win)
+    return out[0]
+
+
 def _hand_split_apply(song, rh_i, lh_i, split):
     """v22ze-354: every note at or above `split` (a MIDI pitch) goes to the right hand and every note below it to the left.  Staff only:
     time, length and loudness are kept, and a tied piece goes with its first note.  Returns the number of notes moved."""
@@ -23743,74 +23845,23 @@ class MidisoftStudio:
         else:
             thumb_var = None
             hands_var = tk.IntVar(value=int(_FC_OPTS.get("hands", 1)))   # v22ze-258, 344
-            # v22ze-354: the Split pitch choice (moved here from the Score toolbar): a count from middle C, or click a key
+            # v22ze-356: the Split pitch choice opens its own small window from a button beside "By pitch and reach only", so this window keeps its size
             split_var = tk.IntVar(value=int(_FC_OPTS.get("split", 0)))   # the MIDI pitch where the right hand starts; 0 = the program decides
-            split_txt = tk.StringVar(value=_split_midi_to_text(split_var.get()))
-            split_say = tk.StringVar(value="")
-            _split_ws, _kbw, _geo, _KW = [], [], {}, 16
+            split_btn = tk.StringVar(value="")
+            _split_ws = []
 
             def _split_on():
                 return int(hands_var.get()) == 0
 
-            def _split_say():
+            def _split_btn_text():
                 m = int(split_var.get() or 0)
-                if not _split_on():
-                    split_say.set("Used only with \u201cBy pitch and reach only\u201d.")
-                elif not m:
-                    split_say.set("Auto: the program decides. Or click a key, or type a count from middle C: +1 is D, -1 is B, +1/2 is C#.")
-                else:
-                    split_say.set("%s (%s): this note and every note above it go to the right hand, every note below it to the left."
-                                  % (_split_note_name(m), _split_midi_to_text(m)))
+                split_btn.set("Split pitch: auto" if not m else "Split pitch: %s (%s)" % (_split_note_name(m).split(" /")[0], _split_midi_to_text(m)))
 
-            def _kb_draw():
-                if not _kbw:
-                    return
-                c = _kbw[0]
-                c.delete("all")
-                on, cur, wi, blacks = _split_on(), int(split_var.get() or 0), 0, []
-                for m in range(48, 84):
-                    if (m % 12) in _SPLIT_WHITE:
-                        x = wi * _KW
-                        c.create_rectangle(x, 0, x + _KW, 46, outline="#444",
-                                           fill=("#58a6ff" if (on and m == cur) else ("#f0f0f0" if on else "#8b949e")))
-                        if m % 12 == 0:
-                            c.create_text(x + _KW // 2, 38, text="C%d" % (m // 12 - 1), fill="#222", font=("TkDefaultFont", 7))
-                        if m == 60:
-                            c.create_oval(x + _KW // 2 - 3, 29, x + _KW // 2 + 3, 35, fill="#c62828", outline="")
-                        _geo[m] = (x, 0, x + _KW, 46)
-                        wi += 1
-                    else:
-                        blacks.append((m, wi * _KW - 5))
-                for m, x in blacks:
-                    c.create_rectangle(x, 0, x + 10, 27, outline="#000",
-                                       fill=("#58a6ff" if (on and m == cur) else ("#222" if on else "#555")))
-                    _geo[m] = (x, 0, x + 10, 27)
-
-            def _set_split(m):
-                split_var.set(int(m))
-                split_txt.set(_split_midi_to_text(int(m)))
-                _split_say()
-                _kb_draw()
-
-            def _kb_click(e):
-                if not _split_on():
-                    return
-                for m in sorted(_geo, key=lambda p: (p % 12) in _SPLIT_WHITE):   # black keys first: they lie on top
-                    x0, y0, x1, y1 = _geo[m]
-                    if x0 <= e.x <= x1 and y0 <= e.y <= y1:
-                        _set_split(m)
-                        return
-
-            def _split_typed(*_a):
-                p, err = _split_text_to_midi(split_txt.get())
-                if p is None:
-                    split_say.set(err)
-                    return
-                if int(split_var.get() or 0) != p:
-                    split_var.set(p)
-                _split_say()
-                _kb_draw()
-            split_txt.trace_add("write", _split_typed)
+            def _choose_split():
+                m = _split_pitch_dialog(dlg, int(split_var.get() or 0), (BG, FG, MUTED))
+                if m is not None:
+                    split_var.set(m)
+                    _split_btn_text()
             hf = tk.LabelFrame(body, text=" How to decide the hands ", bg=BG, fg=FG,
                                font=("TkDefaultFont", 9), padx=10, pady=4)
             hf.grid(row=5, column=0, columnspan=2, padx=16, pady=(10, 0), sticky="we")
@@ -23818,34 +23869,26 @@ class MidisoftStudio:
                            (0, "By pitch and reach only (the older way)"),
                            (2, "By pitch and reach, and follow the hands where the split looks wrong"),
                            (3, "Follow the hands, and keep each hand within its reach (new, try it)")):
-                tk.Radiobutton(hf, text=_t, value=_v, variable=hands_var, bg=BG, fg=FG, selectcolor="#21262d",
-                               activebackground=BG, activeforeground=FG, anchor="w").pack(anchor="w")
-                if _v == 0:   # v22ze-354: the Split pitch choice, part of "By pitch and reach only"
-                    _sf = tk.Frame(hf, bg=BG)
-                    _sf.pack(anchor="w", padx=(24, 0), pady=(2, 0))
-                    _sl = tk.Label(_sf, text="Right hand starts at:", bg=BG, fg=FG)
-                    _sl.pack(side=tk.LEFT)
-                    _se = tk.Entry(_sf, textvariable=split_txt, width=7)
-                    _se.pack(side=tk.LEFT, padx=4)
-                    _sb = tk.Button(_sf, text="Auto", command=lambda: _set_split(0), relief=tk.FLAT, padx=6, pady=1,
+                if _v == 0:   # v22ze-356: the Split pitch button sits on the same line as this choice
+                    _rf = tk.Frame(hf, bg=BG)
+                    _rf.pack(anchor="w", fill="x")
+                    tk.Radiobutton(_rf, text=_t, value=_v, variable=hands_var, bg=BG, fg=FG, selectcolor="#21262d",
+                                   activebackground=BG, activeforeground=FG, anchor="w").pack(side=tk.LEFT)
+                    _sb = tk.Button(_rf, textvariable=split_btn, command=_choose_split, relief=tk.FLAT, padx=6, pady=1,
                                     bg="#21262d", fg=FG, activebackground="#30363d", activeforeground=FG)
-                    _sb.pack(side=tk.LEFT, padx=4)
-                    tk.Label(hf, textvariable=split_say, bg=BG, fg=MUTED, font=("TkDefaultFont", 8), anchor="w",
-                             wraplength=430, justify=tk.LEFT).pack(anchor="w", padx=(24, 0))
-                    _kb = tk.Canvas(hf, width=_KW * 21 + 2, height=48, bg=BG, highlightthickness=0)
-                    _kb.pack(anchor="w", padx=(24, 0), pady=(2, 4))
-                    _kb.bind("<Button-1>", _kb_click)
-                    _kbw.append(_kb)
-                    _split_ws.extend([_sl, _se, _sb])
-            def _sync_split(*_a):   # v22ze-354: the box is part of "By pitch and reach only", so only that choice uses it
+                    _sb.pack(side=tk.LEFT, padx=8)
+                    _split_ws.append(_sb)
+                else:
+                    tk.Radiobutton(hf, text=_t, value=_v, variable=hands_var, bg=BG, fg=FG, selectcolor="#21262d",
+                                   activebackground=BG, activeforeground=FG, anchor="w").pack(anchor="w")
+            def _sync_split(*_a):   # v22ze-356: the button is part of "By pitch and reach only", so only that choice can use it
                 for _w in _split_ws:
                     try:
                         _w.configure(state=(tk.NORMAL if _split_on() else tk.DISABLED))
                     except Exception:
                         pass
-                _split_say()
-                _kb_draw()
             hands_var.trace_add("write", _sync_split)
+            _split_btn_text()
             _sync_split()
             tk.Label(hf, text="Follow the hands tracks where each hand is from note to note.  Idea from HANNDS\n"
                      "(github.com/cemfi/hannds, MIT licence).  The stretch above is used by \'pitch and reach\' and \'within its reach\',\n"

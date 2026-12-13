@@ -117,14 +117,15 @@ class Window(unittest.TestCase):
         self.assertIn("self._split_var = tk.IntVar(value=0)", src)
         self.assertNotIn("tk.Spinbox(\n            tb,", src)
 
-    def test_the_separate_hands_window_has_the_box_with_the_pitch_and_reach_choice(self):
+    def test_the_separate_hands_window_has_a_button_for_the_split_pitch_beside_the_pitch_and_reach_choice(self):
         src = _src()
         i = src.index("def _ask_separate_hands_options(")
         body = src[i:src.index("    def _let_browser_in_front(", i)]
-        self.assertIn("Right hand starts at", body)
-        self.assertIn("if _v == 0:", body)                    # under the "By pitch and reach only" choice
+        self.assertIn("_split_pitch_dialog(dlg", body)
+        self.assertIn("if _v == 0:", body)                    # on the same line as the "By pitch and reach only" choice
         self.assertIn('_FC_OPTS["split"]', body)
         self.assertIn("_sync_split", body)                    # usable only with that choice
+        self.assertNotIn("tk.Canvas(", body)                  # the keyboard lives in its own small window: this one keeps its size
 
     def test_separate_hands_applies_it_only_for_that_choice(self):
         src = _src()
