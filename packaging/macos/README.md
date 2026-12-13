@@ -9,4 +9,4 @@ Built on GitHub's macOS runner (`.github/workflows/macos.yml`):
 Not signed with an Apple Developer ID and not notarized (that costs $99 a year), so the first start needs a one-time approval:
 System Settings > Privacy & Security > "Open Anyway", or in Terminal: `xattr -dr com.apple.quarantine /Applications/MIDI-Studio.app`.
 
-Intel Macs: not built yet (needs a tester).
+Intel Macs: not supported (Apple and Homebrew have ended Intel macOS support; see docs/MAINTAINING.md).

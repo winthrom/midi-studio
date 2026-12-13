@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v358
+subtitle: For MIDI Studio 0.4.3-dev v359
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -89,12 +89,12 @@ Download **MIDI-Studio-x86_64.AppImage**. Make it runnable (right-click ▸ Prop
 
 **Please read this first.** The Mac versions are **experimental**. They have been built but not yet tested on every kind of Mac, and they are **not signed by Apple** (Apple charges a yearly fee for that, and this program is free). Everything in the program should work, but expect rough edges, and please tell me what you find (**Help ▸ Send a Problem Report…**, section 11).
 
-**Testers wanted.** The Apple Silicon version is planned to be tested on a MacBook Pro with an M1 chip (Apple Silicon). The Intel version still needs a tester; if you have an Intel Mac, please get in touch at **winthrom@hotmail.com**.
+**Testers wanted.** The Apple Silicon version is planned to be tested on a MacBook Pro with an M1 chip (Apple Silicon). There is no version for Intel Macs (see below).
 
 **Which one do you need?** Click the Apple menu (top left), then **About This Mac**.
 
 - If it says **Chip: Apple M1** (or M2, M3, M4…), download **MIDI-Studio-macos-apple-silicon.zip**.
-- If it says **Processor: Intel**, download **MIDI-Studio-macos-intel.zip**. This is the one for older Macs.
+- If it says **Processor: Intel**, sorry: there is no Mac version for you. Apple has ended support for Intel Macs, and the free tools used to build this program for them have ended it too. The Windows and Linux versions still work, and so does the Mac version on any M1-or-newer Mac.
 
 **Installing.** Double-click the zip to unpack it. Drag **MIDI Studio** into your **Applications** folder. The first time, do **not** double-click it. **Right-click** (or hold Control and click) the program, choose **Open**, then click **Open** again in the box that appears. On a recent macOS you may instead see "MIDI Studio cannot be opened"; click **Done**, open **System Settings ▸ Privacy & Security**, scroll down to the message about MIDI Studio and click **Open Anyway**. After that it opens normally.
 

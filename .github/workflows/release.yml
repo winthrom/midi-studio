@@ -49,7 +49,7 @@ jobs:
           MACLINE="- **Mac:** not available in this release."
           if [ -f dl/MIDI-Studio-macos-arm64.zip ]; then
             MACFILE="dl/MIDI-Studio-macos-arm64.zip"
-            MACLINE="- **Mac, Apple Silicon (M1 or newer), experimental:** [MIDI-Studio-macos-arm64.zip]($BASE/MIDI-Studio-macos-arm64.zip). Open the zip and read START HERE: the first start needs a one-time approval in System Settings > Privacy & Security. Intel Macs are not supported yet."
+            MACLINE="- **Mac, Apple Silicon (M1 or newer), experimental:** [MIDI-Studio-macos-arm64.zip]($BASE/MIDI-Studio-macos-arm64.zip). Open the zip and read START HERE: the first start needs a one-time approval in System Settings > Privacy & Security. Intel Macs are not supported."
           fi
           cat > notes.md <<EOF
           MIDI Studio $GITHUB_REF_NAME. Download the file for your computer:

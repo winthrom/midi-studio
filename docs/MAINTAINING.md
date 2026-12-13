@@ -671,10 +671,7 @@ but a posted menu holds the grab, so it needs its own care; and the "Guide" entr
   and the window part of `test_clef_marks` runs past its 120 seconds (a timeout counts as a skip on macOS only). Windows
   and Linux pass them. Cause not known; nobody has looked at it on a real Mac. If clicking a clef mark in the Score is
   slow or stuck on a Mac, start there.
-- **Intel Mac.** One-off build, not a release: the `intel` job in macos.yml (runner macos-15-intel) runs on branch pushes and
-  uploads a zip to the rolling `mac-test` pre-release. GitHub plans to end Intel macOS runners after macOS 15 retires
-  (autumn 2027). The lowest macOS the app asks for is printed in the job log (Homebrew's FluidSynth libraries may force
-  Sequoia). A real release for Intel only after someone with an Intel Mac has tested it.
+- **Intel Mac.** Dropped in v22ze-359 (see the section at the end).
 - **Later, if asked for:** a way to choose a non-keyboard sound number as the keyboard part (some files put the piano on
   another sound); effort-based sharing suggestions.
 
@@ -731,3 +728,13 @@ still runs (`fetch_payload.sh`: `brew list fluidsynth || brew install fluidsynth
 fluid-synth is left alone).  The log prints the runtime dependency list and the cmake and fluid-synth versions afterwards.  NOT TRIED on a real
 Intel runner.  If cmake is still upgraded, the next step is to bundle libfluidsynth from a release of our own instead of from Homebrew.
 Tests: tests/test_ci_intel_358.py.
+
+### Intel Macs dropped (v22ze-359, 2026-12-13)
+
+The `intel` and `publish-test-intel` jobs are gone from `.github/workflows/macos.yml`.  Reasons: Apple has ended Intel macOS support (Tahoe 26 was
+the last release for Intel); Homebrew moved Intel to Tier 3 (September 2026) and no longer builds packages for it, so `brew install fluidsynth` on the
+`macos-15-intel` runner upgraded and compiled cmake from source (30+ minutes) and then failed; GitHub plans to end its Intel macOS runners in 2027.
+Builds 357 and 358 tried to work around Homebrew (a cmake pin, then installing fluid-synth without its dependency handling) and failed: the pin
+makes Homebrew refuse to install fluid-synth, and compiling it by hand with `--ignore-dependencies` stopped at its cmake configure step.  Do not
+spend more time on this.  If Intel is ever wanted again: build libfluidsynth ourselves once, publish it with a release, and bundle it, with no
+Homebrew on the runner.  Apple silicon (`apple-silicon` job) and `tests.yml` are unchanged.  Tests: tests/test_no_intel_359.py.
