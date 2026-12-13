@@ -3032,6 +3032,45 @@ def _build_measure_map_core(tpb, sigs, total):
     return measures
 
 
+TEMPO_MARK_THRESHOLD = 0.08   # v22ze-360: a tempo change smaller than this (8 percent) is taken as playing, not as the composer's wish
+
+
+def _tempo_marks(song, mmap, threshold=None):
+    """v22ze-360: where the Score and LilyPond print a tempo mark: {measure index: beats per minute}.
+
+    Looks at the file's tempo changes (song.tempo_changes()).  Changes that follow each other closely (the next one less than a
+    bar after the one before: a ritardando or accelerando written as many small steps) are one group, and only the speed the
+    group starts at and the speed it arrives at can get a mark; a speed within `threshold` of the last printed one gets none.
+    The mark belongs to the measure the change falls in.  Returns {} when the tempo never changes."""
+    import bisect as _bs
+    th = TEMPO_MARK_THRESHOLD if threshold is None else threshold
+    try:
+        ch = list(song.tempo_changes())
+    except Exception:
+        return {}
+    if len(ch) < 2 or not mmap:
+        return {}
+    starts = [m[1] for m in mmap]
+
+    def _bar(tick):
+        return mmap[max(0, min(len(mmap) - 1, _bs.bisect_right(starts, tick) - 1))]
+
+    groups = []
+    for tick, us in ch[1:]:
+        if groups and tick - groups[-1][-1][0] < _bar(tick)[5]:
+            groups[-1].append((tick, us))
+        else:
+            groups.append([(tick, us)])
+    last = ch[0][1]
+    marks = {}
+    for g in groups:
+        for tick, us in ((g[0], g[-1]) if len(g) > 1 else (g[0],)):
+            if us > 0 and last > 0 and abs(last / us - 1.0) >= th:
+                marks[_bar(tick)[0]] = max(1, round(60_000_000 / us))
+                last = us
+    return marks
+
+
 _DYN_EDGES = [(25, "ppp"), (41, "pp"), (57, "p"), (73, "mp"), (89, "mf"), (105, "f"), (121, "ff"), (128, "fff")]
 
 
@@ -7689,6 +7728,9 @@ class Song:
 
         _ly_slots = _strike_slots(self, max(1, tpb // NOTATION_DIVISION), tpb, split_close=True)   # v22ze-247, 281
 
+        _ly_tempo_marks = _tempo_marks(self, mmap)   # v22ze-360
+        _ly_tempo_done = set()
+
         def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False,
                         marks=None, omarks=None, onsets_out=None):
             """Write a single \\absolute voice variable with per-measure time sigs.
@@ -7787,6 +7829,9 @@ class Song:
                 if num != prev_num or den != prev_den:
                     W(f, f"  \\time {num}/{den}")
                     prev_num, prev_den = num, den
+                if emit_spacing and _ly_tempo_marks and m_idx in _ly_tempo_marks and m_idx > 0 and m_idx not in _ly_tempo_done:
+                    _ly_tempo_done.add(m_idx)   # v22ze-360: one \tempo per bar for the whole score, from the first staff pair
+                    W(f, f"  \\tempo 4 = {_ly_tempo_marks[m_idx]}")
                 # v22ze-236: a note within half a grid step BEFORE the barline belongs to the next bar
                 # (it is rounded there), so both hands put it in the same place.
                 _hg = max(1, min(max(1, tpb // NOTATION_DIVISION), max(1, tpb // 8)) // 2)   # v22ze-245
@@ -7897,7 +7942,14 @@ class Song:
             # elsewhere -- it was purely a missing declaration.
             _key_tonic, _key_mode = key_sig_to_ly(getattr(self, "key_sig", "C"))
             W(f, r"  \key " + _key_tonic + " \\" + _key_mode)
-            W(f, r"  \tempo 4 = " + str(self.bpm))
+            _ly_bpm = self.bpm
+            try:   # v22ze-360: with tempo changes, the speed the piece starts at
+                _tch = self.tempo_changes()
+                if len(_tch) > 1 and _tch[0][1] > 0:
+                    _ly_bpm = max(1, round(60_000_000 / _tch[0][1]))
+            except Exception:
+                pass
+            W(f, r"  \tempo 4 = " + str(_ly_bpm))
             W(f, r"}")
             W(f)
 
@@ -13172,6 +13224,12 @@ class ScoreView(tk.Frame):
 
         # ── Tempo marking ─────────────────────────────────────────────────
         bpm = max(1, round(60_000_000 / song.tempo))
+        try:   # v22ze-360: with tempo changes, the mark at the start is the speed the piece starts at
+            _tch = song.tempo_changes()
+            if len(_tch) > 1 and _tch[0][1] > 0:
+                bpm = max(1, round(60_000_000 / _tch[0][1]))
+        except Exception:
+            pass
         c.create_text(
             ts_x + 2,
             tt - 16,
@@ -13204,11 +13262,15 @@ class ScoreView(tk.Frame):
         y2 = (bt + self.SH) if (grand and bt is not None) else (tt + self.SH)
         c.create_line(x0, y1, x0, y2, fill="#666", width=1)  # opening barline
         prev_num, prev_den = m0_num, m0_den
+        _tmarks = _tempo_marks(song, mmap)   # v22ze-360
         for m_idx, ms, me, num, den, tpm in mmap:
             xs = self._tick_to_x(ms)
             xe = self._tick_to_x(me)
             # Closing barline of this measure
             c.create_line(xe, y1, xe, y2, fill="#666", width=1)
+            if m_idx in _tmarks and m_idx > 0:   # v22ze-360: a tempo mark over the bar where the speed changes
+                c.create_text(xs + 3, tt - 28, text=f"♩ = {_tmarks[m_idx]}", font=("TkDefaultFont", 9, "bold"),
+                              fill="#333", anchor="w", tags="tempo_mark")
             # Measure number above treble staff
             c.create_text(
                 xs + 3,

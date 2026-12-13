@@ -738,3 +738,14 @@ Builds 357 and 358 tried to work around Homebrew (a cmake pin, then installing f
 makes Homebrew refuse to install fluid-synth, and compiling it by hand with `--ignore-dependencies` stopped at its cmake configure step.  Do not
 spend more time on this.  If Intel is ever wanted again: build libfluidsynth ourselves once, publish it with a release, and bundle it, with no
 Homebrew on the runner.  Apple silicon (`apple-silicon` job) and `tests.yml` are unchanged.  Tests: tests/test_no_intel_359.py.
+
+### Tempo marks (v22ze-360, 2026-12-13)
+
+`_tempo_marks(song, mmap)` (module level in gui.py, after `_build_measure_map_core`) turns `song.tempo_changes()` into `{measure index: bpm}`.
+Changes less than one bar apart form a group (a ritardando or accelerando written as many small steps); only the speed a group starts at
+and the speed it arrives at can get a mark, and a speed within `TEMPO_MARK_THRESHOLD` (8 percent) of the last printed one gets none.
+The Score draws the mark at `tt - 28` over the bar (canvas tag `tempo_mark`); LilyPond gets a `\tempo 4 = N` in the first staff pair's top voice
+at that bar (one per bar for the whole score).  The mark at the start of the Score and the `\tempo` in the score block now show the speed at
+tick 0 when the file has tempo changes (they used to show the last one).  Display only; playback is unchanged.  Not done: a switch to turn the
+marks off, and typed tempo words (rit., a tempo).  Checked against Rach prelude 23-5 (15 tempo events): marks at bar 35 (56) and 58 (108).
+Tests: tests/test_tempo_marks_360.py.

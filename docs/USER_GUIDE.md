@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v359
+subtitle: For MIDI Studio 0.4.3-dev v360
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -295,6 +295,8 @@ Below that, **Clean up this measure** and **Clean up all measures** tidy how the
 ## BPM, tempo change and listening speed
 
 Three controls change the speed. They differ in what they touch.
+
+**Tempo marks on the Score.** When a file changes speed on its way, the Score prints the speed over the bar where it changes, for example **♩ = 56** over bar 35 for a slow section, and the same mark goes into the LilyPond printout. The mark at the very start is the speed the piece starts at. A small change (under 8 percent) is taken as the player's feel, not the composer's wish, and gets no mark. A slowing or speeding written as many small steps gets a mark only where it arrives. The marks only show what the file already says; they do not change how the music plays. Words such as *rit.* or *a tempo* are not shown yet.
 
 - **BPM + Apply** sets the starting speed. **Typing the number that is already shown changes nothing.** A different number scales the whole speed line in proportion: if the file has tempo changes (a performance with give and take), they are kept and scaled together; if it has one steady tempo, that tempo changes. No note and no measure moves. One **Edit ▸ Undo** step.
 - **Tempo change (%) + Apply** makes the piece play faster or slower **in the saved file**. 125 plays 25% faster; 80 plays 20% slower. Every tempo change is scaled together, and no note moves. One **Undo** step.
