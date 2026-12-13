@@ -711,3 +711,12 @@ opens its own small window: `_split_pitch_dialog(parent, current, (BG, FG, MUTED
 on the same line as "By pitch and reach only".  The Separate Hands window is back to its 353 size.  The `_squeeze` hint hiding from 355 stays
 as a safety.  Tests: tests/test_split_window_356.py.  Rule kept: nothing wider or taller may go into that window without a screenshot at
 1366 x 768.
+
+### macOS test job and Homebrew (v22ze-357, 2026-12-12)
+
+`.github/workflows/tests.yml`: the macOS step used to run `brew install fluidsynth portaudio`.  On an Intel runner that upgraded cmake
+and built it from source (`./bootstrap`, `make`) and ran past the job's 25 minutes.  The step now installs only `portaudio` (the Linux job
+passes the same tests without fluidsynth), sets `HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_UPGRADE` and `HOMEBREW_NO_INSTALL_CLEANUP`,
+and has its own `timeout-minutes: 8` with `continue-on-error: true`, so a slow Homebrew step ends early and the tests still run.
+Not touched: `macos.yml` and `packaging/macos/fetch_payload.sh`, which build the Apple silicon release and do need fluidsynth.
+If a macOS test starts to need fluidsynth, add it back to the `brew install` line there.  Tests: tests/test_ci_macos_357.py.
