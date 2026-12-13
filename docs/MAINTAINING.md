@@ -749,3 +749,13 @@ at that bar (one per bar for the whole score).  The mark at the start of the Sco
 tick 0 when the file has tempo changes (they used to show the last one).  Display only; playback is unchanged.  Not done: a switch to turn the
 marks off, and typed tempo words (rit., a tempo).  Checked against Rach prelude 23-5 (15 tempo events): marks at bar 35 (56) and 58 (108).
 Tests: tests/test_tempo_marks_360.py.
+
+### Tests open no sound device (v22ze-361, 2026-12-13)
+
+Every test process used to start the program's sound at import: it looked for MIDI ports, could show the "Multiple synthesizers were found"
+window (three times in one tests/test_tempo_marks_360.py run on a computer with FluidSynth and TiMidity), and started FluidSynth, which tried each
+audio driver in turn.  On the Mac runner several window tests timed out after 120 seconds, a different one each run, with no output to show why.
+`midi_io` now reads `MIDI_STUDIO_NO_SOUND`; when it is `1` it skips `_init_midi()` and `_init_fluidsynth()` and the last-resort port (the module
+constant `NO_SOUND`).  `tests/conftest.py` sets it for the whole test run, and a process a test starts inherits it.  The program itself never sets it,
+so a normal start is unchanged.  Effect here: the full suite takes about 25 seconds instead of 4 minutes.  If a future test needs a real
+port, set `MIDI_STUDIO_NO_SOUND=0` in that test's process.  Tests: tests/test_no_sound_361.py.

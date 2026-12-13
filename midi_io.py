@@ -1090,18 +1090,24 @@ def _send_raw(status, d1, d2=0):
         pass
 
 
-_init_midi()
+# v22ze-361: the test runs set MIDI_STUDIO_NO_SOUND=1 (tests/conftest.py).  Then no MIDI port is searched for or opened, no choice
+# window is shown and no FluidSynth is started, so a test never waits for a sound device or for a click, on any computer.
+NO_SOUND = os.environ.get("MIDI_STUDIO_NO_SOUND") == "1"
+if NO_SOUND:
+    print("[MIDI OUT] MIDI_STUDIO_NO_SOUND=1: no sound device is opened (test run)")
+else:
+    _init_midi()
 
 # If _init_midi() found a TRUSTED synth port, FluidSynth is not needed.
 # Only initialise FluidSynth when there is no trusted hardware/virtual
 # port available — this is the primary fallback for most Linux users.
-if not MIDI_OUT_OK:
+if not MIDI_OUT_OK and not NO_SOUND:
     _init_fluidsynth()
 
 # v22w: last resort — if neither a trusted port NOR FluidSynth worked,
 # but an unverified port candidate was seen earlier, try it now.  Better
 # than silence, and it only gets used when nothing more reliable worked.
-if not MIDI_OUT_OK and not _fs_active and _unverified_out_port_name:
+if not NO_SOUND and not MIDI_OUT_OK and not _fs_active and _unverified_out_port_name:
     try:
         _midi_out = mido.open_output(_unverified_out_port_name)
         MIDI_OUT_OK = True
