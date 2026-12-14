@@ -759,3 +759,11 @@ audio driver in turn.  On the Mac runner several window tests timed out after 12
 constant `NO_SOUND`).  `tests/conftest.py` sets it for the whole test run, and a process a test starts inherits it.  The program itself never sets it,
 so a normal start is unchanged.  Effect here: the full suite takes about 25 seconds instead of 4 minutes.  If a future test needs a real
 port, set `MIDI_STUDIO_NO_SOUND=0` in that test's process.  Tests: tests/test_no_sound_361.py.
+
+### CI test fixes (v22ze-362, 2026-12-13)
+
+After 361 (no sound start-up in tests) the Windows runners still failed `tests/test_lyrics_karaoke.py::test_lyrics_removed_while_open`: the lyrics
+window looks at the song again on a 30 ms timer, and the test gave it only 0.2 s; it now waits up to about 5 s for the "message" text.  The Mac runner
+still hung in `tests/test_continue_button.py` (120 s, no output; a different window test hung on earlier runs).  That test now starts
+`faulthandler.dump_traceback_later(60)` in its process and, on a timeout, fails with what the process had printed, so the next hang shows where it
+was stuck.  Nothing else in the program changed.  Both Mac and Windows jobs are `continue-on-error`; Linux is what gates a release.

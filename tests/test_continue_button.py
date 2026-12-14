@@ -5,7 +5,8 @@ import os, subprocess, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SCRIPT = """
-import os, sys
+import os, sys, faulthandler
+faulthandler.dump_traceback_later(60, repeat=False)   # v22ze-362: if it hangs, the log shows where
 sys.path.insert(0, ROOT)
 try:
     import tkinter as tk
@@ -58,7 +59,11 @@ class ContinueButton(unittest.TestCase):
     def test_continue_is_on_top(self):
         if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
             self.skipTest("no display")
-        r = subprocess.run([sys.executable, "-c", "ROOT = %r\n" % ROOT + SCRIPT], capture_output=True, text=True, timeout=120)
+        try:
+            r = subprocess.run([sys.executable, "-c", "ROOT = %r\n" % ROOT + SCRIPT], capture_output=True, text=True, timeout=90)
+        except subprocess.TimeoutExpired as e:   # v22ze-362: say where it was stuck (on a Mac runner it has hung without a word)
+            err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+            self.fail("the window check hung for 90 seconds; where it was after 60 seconds:\n" + err[-1500:])
         if r.returncode == 77:
             self.skipTest("no tkinter or no display")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-500:])

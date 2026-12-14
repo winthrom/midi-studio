@@ -148,6 +148,10 @@ assert w._size.get() == "large"
 w = gui.LyricsView(root, app)
 settle()
 app.song = song([]); app.transport.song = app.song; settle()
+for _ in range(100):   # v22ze-362: the window looks again on its own timer; a slow Windows runner needs more than 0.2 s
+    if words(w, "current") == [] and w.canvas.find_withtag("message"):
+        break
+    settle()
 assert words(w, "current") == [] and w.canvas.find_withtag("message")
 """)
 
