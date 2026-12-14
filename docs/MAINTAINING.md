@@ -791,3 +791,11 @@ one or two jobs per run, a different test and Python each time, and a rerun pass
 `tests.yml` now installs `pytest-rerunfailures` and runs `--reruns 2 --reruns-delay 3` on macOS and Windows (`--reruns 0` on Linux, which stays
 strict and is what gates a release).  A test that passes on the retry is shown as RERUN in the log; one that fails three times still fails.
 With 364's 50-second guard a hung process ends quickly, so a retry costs little.  Tests: tests/test_ci_reruns_365.py.
+
+### The Continue-button test starts again after a hang (v22ze-366, 2026-12-14)
+
+In the 365 runs the only test that needed its one RERUN, on every macOS and Windows job, was `tests/test_continue_button.py`: its process hangs in Tk's
+`update()` (the 362 stack) about once per run.  It needs about 2 s, so the process now stops itself after 15 s (`faulthandler`, exit=True) and the test
+starts it again, up to 3 times, only when the end came from that guard.  A real failure (no Continue button, button hidden) is reported at once.
+After 3 hangs the test fails and shows the stacks.  A hang now costs 15 s instead of 50 s plus a pytest rerun.  Not understood yet: why `update()` hangs;
+it has only been seen on the hosted macOS and Windows runners.  No program file changes.

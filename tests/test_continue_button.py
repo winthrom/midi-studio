@@ -6,7 +6,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SCRIPT = """
 import os, sys, faulthandler
-faulthandler.dump_traceback_later(60, repeat=False)   # v22ze-362: if it hangs, the log shows where
+faulthandler.dump_traceback_later(15, exit=True)   # v22ze-366: it needs about 2 s; a stuck Tk update() ends here and says where
 sys.path.insert(0, ROOT)
 try:
     import tkinter as tk
@@ -59,14 +59,25 @@ class ContinueButton(unittest.TestCase):
     def test_continue_is_on_top(self):
         if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
             self.skipTest("no display")
-        try:
-            r = subprocess.run([sys.executable, "-c", "ROOT = %r\n" % ROOT + SCRIPT], capture_output=True, text=True, timeout=90)
-        except subprocess.TimeoutExpired as e:   # v22ze-362: say where it was stuck (on a Mac runner it has hung without a word)
-            err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
-            self.fail("the window check hung for 90 seconds; where it was after 60 seconds:\n" + err[-1500:])
-        if r.returncode == 77:
-            self.skipTest("no tkinter or no display")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-500:])
+        # v22ze-366: on the macOS and Windows runners Tk's update() sometimes never returns (seen in the log of 362); a second start works.
+        # A hang ends after 15 s with its stack on stderr ("Timeout ("); only such a hang is tried again, up to 3 times.  A real failure
+        # (no Continue button, hidden button) is reported at once.
+        hangs = []
+        for _attempt in range(3):
+            try:
+                r = subprocess.run([sys.executable, "-c", "ROOT = %r\n" % ROOT + SCRIPT], capture_output=True, text=True, timeout=45)
+            except subprocess.TimeoutExpired as e:
+                err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+                hangs.append(err[-800:])
+                continue
+            if r.returncode == 77:
+                self.skipTest("no tkinter or no display")
+            if r.returncode != 0 and "Timeout (" in r.stderr:
+                hangs.append(r.stderr[-800:])
+                continue
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-500:])
+            return
+        self.fail("the window check hung 3 times; where it was stuck:\n" + "\n".join(hangs)[-1500:])
 
 
 if __name__ == "__main__":
