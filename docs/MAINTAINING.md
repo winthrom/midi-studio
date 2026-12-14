@@ -783,3 +783,11 @@ On the Mac runner a window test sometimes hung for the full 120 s with nothing i
 that text (every window test prints `r.stdout + r.stderr` on failure).  This only works because 363 removed `-I` from those tests (`-I` ignores
 `PYTHONPATH`).  Set `MIDI_STUDIO_HANG_GUARD=0` to switch it off.  No program file changes.  If the Mac job hangs again, the stack in its failure shows
 the call it is stuck in.  Tests: tests/test_hang_guard_364.py.
+
+### Reruns on macOS and Windows (v22ze-365, 2026-12-14)
+
+The 362 diagnosis showed the Mac test hang is inside Tk's own `update()` in the test (the program's MIDI thread is just waiting).  It happens on
+one or two jobs per run, a different test and Python each time, and a rerun passes: the hosted runners' window handling, not the program.
+`tests.yml` now installs `pytest-rerunfailures` and runs `--reruns 2 --reruns-delay 3` on macOS and Windows (`--reruns 0` on Linux, which stays
+strict and is what gates a release).  A test that passes on the retry is shown as RERUN in the log; one that fails three times still fails.
+With 364's 50-second guard a hung process ends quickly, so a retry costs little.  Tests: tests/test_ci_reruns_365.py.

@@ -50,7 +50,7 @@ jobs:
     - name: Install Python dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install pytest pytest-cov pylint
+        pip install pytest pytest-cov pylint pytest-rerunfailures
 
     - name: Install package
       run: |
@@ -58,4 +58,4 @@ jobs:
 
     - name: Run unit tests
       run: |
-        pytest tests/ -v --cov=. --cov-report=xml --tb=short
+        pytest tests/ -v --cov=. --cov-report=xml --tb=short --reruns ${{ runner.os == 'Linux' && '0' || '2' }} --reruns-delay 3   # v22ze-365: on macOS and Windows a window test that failed is tried again (up to 2 times); Linux stays strict
