@@ -767,3 +767,10 @@ window looks at the song again on a 30 ms timer, and the test gave it only 0.2 s
 still hung in `tests/test_continue_button.py` (120 s, no output; a different window test hung on earlier runs).  That test now starts
 `faulthandler.dump_traceback_later(60)` in its process and, on a timeout, fails with what the process had printed, so the next hang shows where it
 was stuck.  Nothing else in the program changed.  Both Mac and Windows jobs are `continue-on-error`; Linux is what gates a release.
+
+### Tests start Python without -I (v22ze-363, 2026-12-14)
+
+The window tests start a separate Python process (tests/test_gui.py replaces tkinter with a mock for the whole run).  Thirteen of the test files used `python -I`
+(isolated mode), which also hides the packages installed under the user's own account (`pip install --user`).  On a computer where `mido` lives there,
+every such test failed with "No module named 'mido'" although the program was fine (seen on 2026-12-13 with Python 3.14).  They now start
+`[sys.executable, "-c", ...]` like test_continue_button always did.  Do not add `-I` to a new test.

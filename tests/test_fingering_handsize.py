@@ -187,7 +187,7 @@ class TestDialog(unittest.TestCase):
     def test_trial_settings_in_the_dialog(self):
         import subprocess
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        r = subprocess.run([sys.executable, "-I", "-c", ("ROOT = %r\n" % root) + SMOKE], capture_output=True, text=True, timeout=90)
+        r = subprocess.run([sys.executable, "-c", ("ROOT = %r\n" % root) + SMOKE], capture_output=True, text=True, timeout=90)
         if r.returncode == 77:
             self.skipTest("no display")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

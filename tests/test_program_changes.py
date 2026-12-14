@@ -112,7 +112,7 @@ def run(start=0):
 
 class Playback(unittest.TestCase):
     def run_code(self, body):
-        r = subprocess.run([sys.executable, "-I", "-c", ("ROOT = %r\n" % ROOT) + COMMON + body],
+        r = subprocess.run([sys.executable, "-c", ("ROOT = %r\n" % ROOT) + COMMON + body],
                            capture_output=True, text=True, timeout=90)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-800:])
 

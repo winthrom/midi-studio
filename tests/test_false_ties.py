@@ -64,7 +64,7 @@ if got != want:
 
 class FalseTies(unittest.TestCase):
     def test_ties_only_where_one_note_is_split_by_the_barline(self):
-        r = subprocess.run([sys.executable, "-I", "-c", ("ROOT = %r\n" % ROOT) + CODE], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, "-c", ("ROOT = %r\n" % ROOT) + CODE], capture_output=True, text=True,
                            timeout=120)
         if r.returncode == 77:
             self.skipTest("no display")

@@ -92,7 +92,7 @@ def words(w, tag):
 class Window(unittest.TestCase):
     def run_code(self, body):
         code = ("ROOT = %r\n" % ROOT) + COMMON + body
-        r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
         if r.returncode == 77:
             self.skipTest("no display")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

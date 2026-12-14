@@ -147,7 +147,7 @@ print("OK")
 
 def run(script):
     try:
-        return subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, script)],
+        return subprocess.run([sys.executable, "-c", "ROOT = %r\n%s" % (ROOT, script)],
                               capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired:
         if sys.platform == "darwin":   # v22ze-339b: unexplained on the macOS build machine; look at it on a real Mac

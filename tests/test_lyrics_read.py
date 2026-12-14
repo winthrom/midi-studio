@@ -267,14 +267,14 @@ print("OK")
 
 class Files(unittest.TestCase):
     def test_reading_and_keeping(self):
-        r = subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, FILES)], capture_output=True, text=True, timeout=240)
+        r = subprocess.run([sys.executable, "-c", "ROOT = %r\n%s" % (ROOT, FILES)], capture_output=True, text=True, timeout=240)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-1500:])
         self.assertIn("OK", r.stdout)
 
 
 class Window(unittest.TestCase):
     def test_row_and_words(self):
-        r = subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, WINDOW)], capture_output=True, text=True, timeout=240)
+        r = subprocess.run([sys.executable, "-c", "ROOT = %r\n%s" % (ROOT, WINDOW)], capture_output=True, text=True, timeout=240)
         if r.returncode == 77:
             self.skipTest("no display")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-1500:])

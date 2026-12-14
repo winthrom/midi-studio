@@ -195,7 +195,7 @@ print("OK")
 
 class Window(unittest.TestCase):
     def test_dialog_lists_what_goes_in_and_cleans_up(self):
-        r = subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, WINDOW)], capture_output=True, text=True, timeout=120)
+        r = subprocess.run([sys.executable, "-c", "ROOT = %r\n%s" % (ROOT, WINDOW)], capture_output=True, text=True, timeout=120)
         if r.returncode == 77:
             self.skipTest("no display")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

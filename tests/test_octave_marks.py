@@ -187,7 +187,7 @@ print("OK")
 
 
 def run(script):
-    return subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, script)],
+    return subprocess.run([sys.executable, "-c", "ROOT = %r\n%s" % (ROOT, script)],
                           capture_output=True, text=True, timeout=120)
 
 

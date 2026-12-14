@@ -19,7 +19,7 @@ print("OK")
 
 class StdoutSafe(unittest.TestCase):
     def test_arrow_on_a_cp1252_stream(self):
-        r = subprocess.run([sys.executable, "-I", "-c", SCRIPT % ROOT], capture_output=True, timeout=120)
+        r = subprocess.run([sys.executable, "-c", SCRIPT % ROOT], capture_output=True, timeout=120)
         out = r.stdout.decode("cp1252", "replace") + r.stderr.decode("cp1252", "replace")
         self.assertEqual(r.returncode, 0, out)
         self.assertIn("OK", out)

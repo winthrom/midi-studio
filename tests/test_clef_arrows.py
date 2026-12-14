@@ -157,7 +157,7 @@ print("OK")
 
 def run(script, skip_ok=True):
     env = dict(os.environ)
-    r = subprocess.run([sys.executable, "-I", "-c", "ROOT = %r\n%s" % (ROOT, script)],
+    r = subprocess.run([sys.executable, "-c", "ROOT = %r\n%s" % (ROOT, script)],
                        capture_output=True, text=True, timeout=120, env=env)
     return r
 

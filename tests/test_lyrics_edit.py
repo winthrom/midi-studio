@@ -216,7 +216,7 @@ app._redo(); assert T.words(s) == new
 
 class Window(unittest.TestCase):
     def test_the_edit_window(self):
-        r = subprocess.run([sys.executable, "-I", "-c", ("ROOT = %r\n" % ROOT) + CODE], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, "-c", ("ROOT = %r\n" % ROOT) + CODE], capture_output=True, text=True,
                            timeout=180)
         if r.returncode == 77:
             self.skipTest("no display")
