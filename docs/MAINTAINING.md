@@ -774,3 +774,12 @@ The window tests start a separate Python process (tests/test_gui.py replaces tki
 (isolated mode), which also hides the packages installed under the user's own account (`pip install --user`).  On a computer where `mido` lives there,
 every such test failed with "No module named 'mido'" although the program was fine (seen on 2026-12-13 with Python 3.14).  They now start
 `[sys.executable, "-c", ...]` like test_continue_button always did.  Do not add `-I` to a new test.
+
+### A hung test process reports where (v22ze-364, 2026-12-14)
+
+On the Mac runner a window test sometimes hung for the full 120 s with nothing in the log (test_continue_button, then test_false_ties on later runs).
+`tests/conftest.py` now puts `tests/_hangguard/` on `PYTHONPATH`; its `sitecustomize.py` is loaded by every Python a test starts and calls
+`faulthandler.dump_traceback_later(50, exit=True)`.  A process still running after 50 s writes its stack to stderr and exits, so the test fails with
+that text (every window test prints `r.stdout + r.stderr` on failure).  This only works because 363 removed `-I` from those tests (`-I` ignores
+`PYTHONPATH`).  Set `MIDI_STUDIO_HANG_GUARD=0` to switch it off.  No program file changes.  If the Mac job hangs again, the stack in its failure shows
+the call it is stuck in.  Tests: tests/test_hang_guard_364.py.
