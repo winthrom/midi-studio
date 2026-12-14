@@ -799,3 +799,15 @@ In the 365 runs the only test that needed its one RERUN, on every macOS and Wind
 starts it again, up to 3 times, only when the end came from that guard.  A real failure (no Continue button, button hidden) is reported at once.
 After 3 hangs the test fails and shows the stacks.  A hang now costs 15 s instead of 50 s plus a pytest rerun.  Not understood yet: why `update()` hangs;
 it has only been seen on the hosted macOS and Windows runners.  No program file changes.
+
+### Tempo marks of your own (v22ze-367, 2026-12-14)
+
+`Score > Tempo Marks…` (`_tempo_marks_dialog`).  A mark is `{"tick": bar start, "bpm": int or None, "words": str}` in `song.tempo_marks`; `song.show_auto_tempo`
+(default True) hides the marks that `_tempo_marks()` finds in the file's tempo events.  `_tempo_marks_all()` merges them (a mark of the person's own
+replaces the file's in the same bar) for the Score (`_tempo_mark_text`) and LilyPond (`_tempo_ly`: `\\tempo "words" 4 = n`; words alone: `\\tempo "rit."`).
+python-ly turns the number into a metronome mark plus `<sound tempo>` (MuseScore plays it) and words alone into plain `<words>` (shown only); checked 2026-12-14.
+Saved as MIDI **marker** events in the first track, text `MS-TEMPO: <bpm or -> | <words>`, and `MS-TEMPO-AUTO: off` at tick 0 when the file's marks are
+hidden (`_tm_encode`, `_tm_decode`, `_load_tempo_marks`).  Markers, not text events: karaoke players may show text events as lyrics, and our own lyrics reader
+reads text events.  Words are limited to 60 single-byte characters (`_tm_clean_words`; the note sign is never stored, the program draws it).  Undo/redo:
+`TempoMarksAction`.  Bar 1 is refused (it shows the start speed).  Not done: marks for a part of a bar, detection from note spacing (see the 2026-12-14
+experiment: spacing alone cannot tell a tempo change from a change of note values), marks in a copy made by a measure range.  Tests: tests/test_tempo_marks_own_367.py.

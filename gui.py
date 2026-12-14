@@ -3071,6 +3071,114 @@ def _tempo_marks(song, mmap, threshold=None):
     return marks
 
 
+def _tm_bar_index(mmap, tick):
+    """v22ze-367: the index of the bar a tick falls in."""
+    import bisect as _bs
+    starts = [m[1] for m in mmap]
+    return max(0, min(len(mmap) - 1, _bs.bisect_right(starts, tick) - 1))
+
+
+def _tm_clean_words(text):
+    """v22ze-367: tempo words as they may be stored in a MIDI file (one byte per letter).  Returns (words, problem); problem is "" when fine."""
+    t = " ".join(str(text or "").replace('"', "'").replace("\\", " ").split())
+    try:
+        t.encode("latin-1")
+    except UnicodeEncodeError:
+        return t, "use plain letters only (the note sign is drawn by the program, do not type it)"
+    if len(t) > 60:
+        return t[:60], "at most 60 characters"
+    return t, ""
+
+
+TEMPO_MARKER_PREFIX = "MS-TEMPO:"
+TEMPO_AUTO_PREFIX = "MS-TEMPO-AUTO:"
+
+
+def _tm_encode(bpm, words):
+    """v22ze-367: the text of the MIDI marker event that keeps one tempo mark of the person's own."""
+    return "%s %s | %s" % (TEMPO_MARKER_PREFIX, str(int(bpm)) if bpm else "-", words or "")
+
+
+def _tm_decode(text):
+    """v22ze-367: ("mark", bpm or None, words), ("auto", shown) or None for a marker that is not ours."""
+    s = str(text)
+    if s.startswith(TEMPO_AUTO_PREFIX):
+        return ("auto", s[len(TEMPO_AUTO_PREFIX):].strip().lower() != "off")
+    if not s.startswith(TEMPO_MARKER_PREFIX):
+        return None
+    head, _sep, words = s[len(TEMPO_MARKER_PREFIX):].partition("|")
+    head = head.strip()
+    try:
+        bpm = int(head) if head not in ("", "-") else None
+    except ValueError:
+        return None
+    if bpm is not None and not 10 <= bpm <= 400:
+        return None
+    words = words.strip()
+    if bpm is None and not words:
+        return None
+    return ("mark", bpm, words)
+
+
+def _load_tempo_marks(song, mid):
+    """v22ze-367: the person's own tempo marks, kept in the file as MIDI marker events (see _tm_encode)."""
+    marks, auto = {}, True
+    for tr in mid.tracks:
+        a = 0
+        for m in tr:
+            a += m.time
+            if m.type == "marker":
+                d = _tm_decode(m.text)
+                if d is None:
+                    continue
+                if d[0] == "auto":
+                    auto = d[1]
+                else:
+                    marks[a] = {"tick": a, "bpm": d[1], "words": d[2]}
+    song.tempo_marks = [marks[k] for k in sorted(marks)]
+    song.show_auto_tempo = auto
+
+
+def _tempo_marks_all(song, mmap):
+    """v22ze-367: {bar index: (bpm or None, words)}: the marks the Score and LilyPond print.  The file's own tempo changes (_tempo_marks)
+    unless the person switched them off; a mark of the person's own in a bar replaces anything else there."""
+    out = {}
+    if getattr(song, "show_auto_tempo", True):
+        for i, b in _tempo_marks(song, mmap).items():
+            out[i] = (b, "")
+    if mmap:
+        for mk in getattr(song, "tempo_marks", None) or []:
+            out[_tm_bar_index(mmap, mk["tick"])] = (mk.get("bpm"), mk.get("words", ""))
+    return out
+
+
+def _tempo_mark_text(bpm, words):
+    """v22ze-367: what the Score prints over a bar."""
+    return " ".join(x for x in (("♩ = %d" % bpm) if bpm else "", words or "") if x)
+
+
+def _tempo_ly(bpm, words):
+    """v22ze-367: the LilyPond line for one mark.  Words only: \\tempo "rit." ; a number: \\tempo 4 = 72 ; both: \\tempo "poco meno" 4 = 56."""
+    return "  \\tempo " + " ".join(x for x in (('"%s"' % words) if words else "", ("4 = %d" % bpm) if bpm else "") if x)
+
+
+@dataclass
+class TempoMarksAction:   # v22ze-367: one edit of the tempo marks (undo/redo)
+    description: str
+    before: dict
+    after: dict
+
+
+def _tm_snapshot(song):   # v22ze-367
+    return {"marks": [dict(m) for m in (getattr(song, "tempo_marks", None) or [])], "auto": bool(getattr(song, "show_auto_tempo", True))}
+
+
+def _tm_restore(song, snap):   # v22ze-367
+    song.tempo_marks = [dict(m) for m in snap["marks"]]
+    song.show_auto_tempo = bool(snap["auto"])
+    song.modified = True
+
+
 _DYN_EDGES = [(25, "ppp"), (41, "pp"), (57, "p"), (73, "mp"), (89, "mf"), (105, "f"), (121, "ff"), (128, "fff")]
 
 
@@ -3962,6 +4070,7 @@ class Song:
             _ref = volume_reference(_t331.events)
             if _ref is not None:
                 _t331.volume = _ref
+        _load_tempo_marks(song, mid)   # v22ze-367
         _attach_lyrics(song, mid)   # v22ze-328
         _voice_first(song)          # v22ze-330
         return song
@@ -4067,6 +4176,28 @@ class Song:
                 _a += _m.time
                 _abs.append((_a, _m))
             _abs.extend((_t, _m) for _t, _m in _orph)
+            _abs.sort(key=lambda x: x[0])
+            tt = mido.MidiTrack()
+            _p = 0
+            for _t, _m in _abs:
+                tt.append(_m.copy(time=_t - _p))
+                _p = _t
+        _um367 = [m for m in (getattr(self, "tempo_marks", None) or [])]   # v22ze-367: the person's own tempo marks, as marker events
+        _auto_off367 = not getattr(self, "show_auto_tempo", True)
+        if _um367 or _auto_off367:
+            _abs, _a = [], 0
+            for _m in tt:
+                _a += _m.time
+                _abs.append((_a, _m))
+            _txts = [(int(m["tick"]), _tm_encode(m.get("bpm"), m.get("words", ""))) for m in _um367]
+            if _auto_off367:
+                _txts.append((0, TEMPO_AUTO_PREFIX + " off"))
+            for _t, _txt in _txts:
+                try:
+                    _txt.encode("latin-1")   # MIDI text is single-byte; skip rather than fail the save
+                except Exception:
+                    continue
+                _abs.append((_t, mido.MetaMessage("marker", text=_txt, time=0)))
             _abs.sort(key=lambda x: x[0])
             tt = mido.MidiTrack()
             _p = 0
@@ -5203,6 +5334,8 @@ class Song:
         new_song.key_sig = getattr(self, "key_sig", "C")
         new_song.lyrics = getattr(self, "lyrics", None)   # v22ze-328
         new_song._orphan_events = list(getattr(self, "_orphan_events", None) or [])
+        new_song.tempo_marks = [dict(m) for m in (getattr(self, "tempo_marks", None) or [])]   # v22ze-367
+        new_song.show_auto_tempo = getattr(self, "show_auto_tempo", True)
         if new_song.tempo == self.tempo:  # v22ze-137: keep tempo changes
             new_song.tempo_map = list(getattr(self, "tempo_map", None) or [])
             new_song._tempo_map_for = getattr(self, "_tempo_map_for", None)
@@ -7728,7 +7861,7 @@ class Song:
 
         _ly_slots = _strike_slots(self, max(1, tpb // NOTATION_DIVISION), tpb, split_close=True)   # v22ze-247, 281
 
-        _ly_tempo_marks = _tempo_marks(self, mmap)   # v22ze-360
+        _ly_tempo_marks = _tempo_marks_all(self, mmap)   # v22ze-360, 367
         _ly_tempo_done = set()
 
         def write_voice(f, vn, notes, clef_name, mmap, density_map=None, emit_spacing=False, fixed_clef=False,
@@ -7831,7 +7964,7 @@ class Song:
                     prev_num, prev_den = num, den
                 if emit_spacing and _ly_tempo_marks and m_idx in _ly_tempo_marks and m_idx > 0 and m_idx not in _ly_tempo_done:
                     _ly_tempo_done.add(m_idx)   # v22ze-360: one \tempo per bar for the whole score, from the first staff pair
-                    W(f, f"  \\tempo 4 = {_ly_tempo_marks[m_idx]}")
+                    W(f, _tempo_ly(*_ly_tempo_marks[m_idx]))
                 # v22ze-236: a note within half a grid step BEFORE the barline belongs to the next bar
                 # (it is rounded there), so both hands put it in the same place.
                 _hg = max(1, min(max(1, tpb // NOTATION_DIVISION), max(1, tpb // 8)) // 2)   # v22ze-245
@@ -13262,14 +13395,14 @@ class ScoreView(tk.Frame):
         y2 = (bt + self.SH) if (grand and bt is not None) else (tt + self.SH)
         c.create_line(x0, y1, x0, y2, fill="#666", width=1)  # opening barline
         prev_num, prev_den = m0_num, m0_den
-        _tmarks = _tempo_marks(song, mmap)   # v22ze-360
+        _tmarks = _tempo_marks_all(song, mmap)   # v22ze-360, 367
         for m_idx, ms, me, num, den, tpm in mmap:
             xs = self._tick_to_x(ms)
             xe = self._tick_to_x(me)
             # Closing barline of this measure
             c.create_line(xe, y1, xe, y2, fill="#666", width=1)
             if m_idx in _tmarks and m_idx > 0:   # v22ze-360: a tempo mark over the bar where the speed changes
-                c.create_text(xs + 3, tt - 28, text=f"♩ = {_tmarks[m_idx]}", font=("TkDefaultFont", 9, "bold"),
+                c.create_text(xs + 3, tt - 28, text=_tempo_mark_text(*_tmarks[m_idx]), font=("TkDefaultFont", 9, "bold"),
                               fill="#333", anchor="w", tags="tempo_mark")
             # Measure number above treble staff
             c.create_text(
@@ -20444,6 +20577,7 @@ class MidisoftStudio:
         scm.add_command(label="Score Settings…\tCtrl+G", command=self._open_score_setup,
                         accelerator="Ctrl+G")
         scm.add_command(label="Key Signature…", command=self._set_key_signature)
+        scm.add_command(label="Tempo Marks…", command=self._tempo_marks_dialog)   # v22ze-367
         scm.add_separator()
         vm=TkPopupMenu(mb,tearoff=0); mb.add_cascade(label="View",menu=vm)
         vm.add_command(label="Score View\tCtrl+1",command=self._open_score_view,accelerator="Ctrl+1")
@@ -20711,7 +20845,10 @@ class MidisoftStudio:
         import copy as _copy
         action = self._undo_stack.pop()
 
-        if isinstance(action, LyricsAction):   # v22ze-337
+        if isinstance(action, TempoMarksAction):   # v22ze-367
+            _tm_restore(self.song, action.before)
+            self._redo_stack.append(action)
+        elif isinstance(action, LyricsAction):   # v22ze-337
             _lyrics_restore(self.song, action.before)
             self._redo_stack.append(action)
         elif isinstance(action, TimeScaleAction):   # v22ze-207
@@ -20801,7 +20938,10 @@ class MidisoftStudio:
         import copy as _copy
         action = self._redo_stack.pop()
 
-        if isinstance(action, LyricsAction):   # v22ze-337
+        if isinstance(action, TempoMarksAction):   # v22ze-367
+            _tm_restore(self.song, action.after)
+            self._undo_stack.append(action)
+        elif isinstance(action, LyricsAction):   # v22ze-337
             _lyrics_restore(self.song, action.after)
             self._undo_stack.append(action)
         elif isinstance(action, TimeScaleAction):   # v22ze-207
@@ -21261,6 +21401,158 @@ class MidisoftStudio:
         tk.Button(btn_row, text="Cancel", command=dlg.destroy, **bb).pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(btn_row, text="Apply", command=_apply, **bb).pack(side=tk.LEFT)
         self._dialog_help_button(dlg, btn_row, "setting-the-speed-time-key-and-title")   # v22ze-286
+
+
+    def _tempo_marks_dialog(self):   # v22ze-367
+        """Score > Tempo Marks: the speed and words the person wants over a bar.  Display only in the Score; a number also goes into
+        LilyPond and MusicXML, where MuseScore plays it.  Saved in the MIDI file as marker events (see _tm_encode)."""
+        BG, FG, MUTED, BLUE, ENTRY = "#0d1117", "#f0f6fc", "#8b949e", "#58a6ff", "#161b22"
+        bb = dict(bg="#21262d", fg=FG, activebackground="#30363d", activeforeground=FG, relief=tk.FLAT, padx=8, pady=3)
+        song = self.song
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Tempo Marks")
+        self._work_dialogs = [w for w in getattr(self, "_work_dialogs", []) if w.winfo_exists()] + [dlg]
+        dlg.configure(bg=BG)
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.lift()
+        tk.Label(dlg, text="Tempo Marks", bg=BG, fg=FG, font=("Segoe UI", 11, "bold")).pack(padx=16, pady=(12, 2), anchor="w")
+        tk.Label(dlg, text="A mark prints over a bar in the Score, in LilyPond and in MusicXML.  A number also tells MuseScore how fast to play;"
+                           " words are only shown.  Your mark replaces the file's own mark in that bar.",
+                 bg=BG, fg=MUTED, wraplength=400, justify="left", font=("TkDefaultFont", 8)).pack(padx=16, anchor="w")
+        lst = tk.Listbox(dlg, height=7, width=54, bg=ENTRY, fg=FG, selectbackground="#30363d", relief=tk.FLAT, exportselection=False)
+        lst.pack(padx=16, pady=(8, 4))
+        rows = []
+
+        def _bars():
+            try:
+                return song.get_measure_map()
+            except Exception:
+                return []
+
+        def _fill():
+            lst.delete(0, tk.END)
+            rows.clear()
+            mm = _bars()
+            ours = {_tm_bar_index(mm, m["tick"]): m for m in (getattr(song, "tempo_marks", None) or [])} if mm else {}
+            if getattr(song, "show_auto_tempo", True) and mm:
+                for i, b in sorted(_tempo_marks(song, mm).items()):
+                    if i not in ours:
+                        lst.insert(tk.END, "Bar %d:  %s     (from the file)" % (i + 1, _tempo_mark_text(b, "")))
+                        rows.append(("auto", i, b, ""))
+            for i, m in sorted(ours.items()):
+                lst.insert(tk.END, "Bar %d:  %s" % (i + 1, _tempo_mark_text(m.get("bpm"), m.get("words", ""))))
+                rows.append(("own", i, m.get("bpm"), m.get("words", "")))
+            order = sorted(range(len(rows)), key=lambda k: rows[k][1])
+            items = [lst.get(k) for k in order]
+            rows[:] = [rows[k] for k in order]
+            lst.delete(0, tk.END)
+            for t in items:
+                lst.insert(tk.END, t)
+
+        form = tk.Frame(dlg, bg=BG)
+        form.pack(padx=16, pady=(4, 0), anchor="w")
+        bar_var, bpm_var, words_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        for c, (txt, var, w) in enumerate((("Bar", bar_var, 5), ("Speed ♩ =", bpm_var, 6), ("Words", words_var, 22))):
+            tk.Label(form, text=txt, bg=BG, fg=FG).grid(row=0, column=c, sticky="w", padx=(0, 6))
+            tk.Entry(form, textvariable=var, width=w, bg=ENTRY, fg=FG, insertbackground=FG, relief=tk.FLAT).grid(row=1, column=c, sticky="w", padx=(0, 6))
+        msg = tk.StringVar(value="Leave Speed empty for words only, or Words empty for a number only.")
+        tk.Label(dlg, textvariable=msg, bg=BG, fg=MUTED, wraplength=400, justify="left", font=("TkDefaultFont", 8)).pack(padx=16, pady=(4, 2), anchor="w")
+        auto_var = tk.IntVar(value=1 if getattr(song, "show_auto_tempo", True) else 0)
+
+        def _redraw():
+            try:
+                if self._score_view and self._score_view.winfo_exists():
+                    self._score_view._draw()
+            except Exception:
+                pass
+
+        def _push(desc, before):
+            self._push_undo(TempoMarksAction(desc, before, _tm_snapshot(song)))
+            song.modified = True
+            try:
+                self._update_title()
+            except Exception:
+                pass
+            _fill()
+            _redraw()
+
+        def add_mark(bar_text, bpm_text, words_text):
+            """Add or replace the mark in a bar.  Returns "" when done, otherwise the reason it was refused."""
+            mm = _bars()
+            try:
+                bar = int(str(bar_text).strip())
+            except ValueError:
+                return "Bar must be a number."
+            if bar < 2:
+                return "Bar 1 shows the speed the piece starts at (Score > Score Settings).  Use bar 2 or later."
+            if not mm or bar > len(mm):
+                return "This piece has %d bars." % len(mm)
+            bt = str(bpm_text).strip()
+            bpm = None
+            if bt:
+                try:
+                    bpm = int(bt)
+                except ValueError:
+                    return "Speed must be a whole number, such as 72."
+                if not 20 <= bpm <= 300:
+                    return "Speed must be between 20 and 300."
+            words, problem = _tm_clean_words(words_text)
+            if problem:
+                return "Words: " + problem + "."
+            if bpm is None and not words:
+                return "Type a speed, words, or both."
+            before = _tm_snapshot(song)
+            tick = mm[bar - 1][1]
+            keep = [m for m in (getattr(song, "tempo_marks", None) or []) if _tm_bar_index(mm, m["tick"]) != bar - 1]
+            keep.append({"tick": tick, "bpm": bpm, "words": words})
+            song.tempo_marks = sorted(keep, key=lambda m: m["tick"])
+            _push("Tempo mark", before)
+            return ""
+
+        def remove_mark(bar):
+            mm = _bars()
+            before = _tm_snapshot(song)
+            keep = [m for m in (getattr(song, "tempo_marks", None) or []) if not mm or _tm_bar_index(mm, m["tick"]) != bar - 1]
+            if len(keep) == len(getattr(song, "tempo_marks", None) or []):
+                return "There is no mark of yours in bar %d." % bar
+            song.tempo_marks = keep
+            _push("Remove tempo mark", before)
+            return ""
+
+        def set_auto(on):
+            before = _tm_snapshot(song)
+            song.show_auto_tempo = bool(on)
+            _push("Tempo marks from the file", before)
+
+        def _picked(_e=None):
+            sel = lst.curselection()
+            if sel and sel[0] < len(rows):
+                _k, i, b, w = rows[sel[0]]
+                bar_var.set(str(i + 1))
+                bpm_var.set("" if not b else str(b))
+                words_var.set(w or "")
+
+        lst.bind("<<ListboxSelect>>", _picked)
+
+        def _add():
+            msg.set(add_mark(bar_var.get(), bpm_var.get(), words_var.get()) or "Done.")
+
+        def _remove():
+            msg.set(remove_mark(int(bar_var.get())) if bar_var.get().strip().isdigit() else "Pick one of your marks in the list.")
+
+        tk.Checkbutton(dlg, text="Show the tempo marks that come from the file's own tempo changes", variable=auto_var, bg=BG, fg=FG,
+                       selectcolor=ENTRY, activebackground=BG, activeforeground=FG, wraplength=400, justify="left",
+                       command=lambda: set_auto(auto_var.get())).pack(padx=16, pady=(2, 4), anchor="w")
+        btn_row = tk.Frame(dlg, bg=BG)
+        btn_row.pack(padx=16, pady=(4, 12), anchor="e")
+        tk.Button(btn_row, text="Remove", command=_remove, **bb).pack(side=tk.LEFT, padx=(0, 6))
+        tk.Button(btn_row, text="Add / Replace", command=_add, **bb).pack(side=tk.LEFT, padx=(0, 6))
+        tk.Button(btn_row, text="Close", command=dlg.destroy, **bb).pack(side=tk.LEFT)
+        self._dialog_help_button(dlg, btn_row, "setting-the-speed-time-key-and-title")
+        _fill()
+        dlg.test_api = {"add": add_mark, "remove": remove_mark, "auto": set_auto, "rows": lambda: list(rows)}
+        return dlg
 
     def _open_score_setup(self):
         """Open (or raise) the Score Setup floating panel."""
