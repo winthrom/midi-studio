@@ -811,3 +811,11 @@ hidden (`_tm_encode`, `_tm_decode`, `_load_tempo_marks`).  Markers, not text eve
 reads text events.  Words are limited to 60 single-byte characters (`_tm_clean_words`; the note sign is never stored, the program draws it).  Undo/redo:
 `TempoMarksAction`.  Bar 1 is refused (it shows the start speed).  Not done: marks for a part of a bar, detection from note spacing (see the 2026-12-14
 experiment: spacing alone cannot tell a tempo change from a change of note values), marks in a copy made by a measure range.  Tests: tests/test_tempo_marks_own_367.py.
+
+### Hide one tempo mark that comes from the file (v22ze-368, 2026-12-14)
+
+The Tempo Marks dialog could add marks but not take away a single mark that comes from the file's own tempo events (only all of them, by the tick box).
+Now the list rows have three kinds: `own`, `auto` (from the file) and `hidden`.  The button reads Remove / Hide / Show again.  A hidden mark is stored in
+`song.tempo_hidden` (list of bar-start ticks) and saved as a marker event `MS-TEMPO-HIDE:` at that tick in the first track (`TEMPO_HIDE_PREFIX`; `_tm_decode`
+returns `("hide",)`); `_load_tempo_marks` reads it, `_tempo_marks_all` filters it, undo/redo (`_tm_snapshot`/`_tm_restore`, key `hidden`) and `new_song` keep it.
+The tempo events themselves are never changed, so the playback speed is not affected.  Test: `tests/test_tempo_marks_hide_368.py`.

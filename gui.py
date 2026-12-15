@@ -3092,6 +3092,7 @@ def _tm_clean_words(text):
 
 TEMPO_MARKER_PREFIX = "MS-TEMPO:"
 TEMPO_AUTO_PREFIX = "MS-TEMPO-AUTO:"
+TEMPO_HIDE_PREFIX = "MS-TEMPO-HIDE:"   # v22ze-368: at the start of a bar whose mark from the file is hidden
 
 
 def _tm_encode(bpm, words):
@@ -3102,6 +3103,8 @@ def _tm_encode(bpm, words):
 def _tm_decode(text):
     """v22ze-367: ("mark", bpm or None, words), ("auto", shown) or None for a marker that is not ours."""
     s = str(text)
+    if s.startswith(TEMPO_HIDE_PREFIX):
+        return ("hide",)
     if s.startswith(TEMPO_AUTO_PREFIX):
         return ("auto", s[len(TEMPO_AUTO_PREFIX):].strip().lower() != "off")
     if not s.startswith(TEMPO_MARKER_PREFIX):
@@ -3122,7 +3125,7 @@ def _tm_decode(text):
 
 def _load_tempo_marks(song, mid):
     """v22ze-367: the person's own tempo marks, kept in the file as MIDI marker events (see _tm_encode)."""
-    marks, auto = {}, True
+    marks, auto, hid = {}, True, set()
     for tr in mid.tracks:
         a = 0
         for m in tr:
@@ -3133,10 +3136,13 @@ def _load_tempo_marks(song, mid):
                     continue
                 if d[0] == "auto":
                     auto = d[1]
+                elif d[0] == "hide":
+                    hid.add(a)
                 else:
                     marks[a] = {"tick": a, "bpm": d[1], "words": d[2]}
     song.tempo_marks = [marks[k] for k in sorted(marks)]
     song.show_auto_tempo = auto
+    song.tempo_hidden = sorted(hid)
 
 
 def _tempo_marks_all(song, mmap):
@@ -3144,8 +3150,10 @@ def _tempo_marks_all(song, mmap):
     unless the person switched them off; a mark of the person's own in a bar replaces anything else there."""
     out = {}
     if getattr(song, "show_auto_tempo", True):
+        hid = {_tm_bar_index(mmap, t) for t in (getattr(song, "tempo_hidden", None) or [])} if mmap else set()
         for i, b in _tempo_marks(song, mmap).items():
-            out[i] = (b, "")
+            if i not in hid:   # v22ze-368: a mark from the file that the person hid
+                out[i] = (b, "")
     if mmap:
         for mk in getattr(song, "tempo_marks", None) or []:
             out[_tm_bar_index(mmap, mk["tick"])] = (mk.get("bpm"), mk.get("words", ""))
@@ -3170,12 +3178,14 @@ class TempoMarksAction:   # v22ze-367: one edit of the tempo marks (undo/redo)
 
 
 def _tm_snapshot(song):   # v22ze-367
-    return {"marks": [dict(m) for m in (getattr(song, "tempo_marks", None) or [])], "auto": bool(getattr(song, "show_auto_tempo", True))}
+    return {"marks": [dict(m) for m in (getattr(song, "tempo_marks", None) or [])], "auto": bool(getattr(song, "show_auto_tempo", True)),
+            "hidden": list(getattr(song, "tempo_hidden", None) or [])}
 
 
 def _tm_restore(song, snap):   # v22ze-367
     song.tempo_marks = [dict(m) for m in snap["marks"]]
     song.show_auto_tempo = bool(snap["auto"])
+    song.tempo_hidden = list(snap.get("hidden", []))
     song.modified = True
 
 
@@ -4184,7 +4194,8 @@ class Song:
                 _p = _t
         _um367 = [m for m in (getattr(self, "tempo_marks", None) or [])]   # v22ze-367: the person's own tempo marks, as marker events
         _auto_off367 = not getattr(self, "show_auto_tempo", True)
-        if _um367 or _auto_off367:
+        _hid367 = list(getattr(self, "tempo_hidden", None) or [])   # v22ze-368
+        if _um367 or _auto_off367 or _hid367:
             _abs, _a = [], 0
             for _m in tt:
                 _a += _m.time
@@ -4192,6 +4203,8 @@ class Song:
             _txts = [(int(m["tick"]), _tm_encode(m.get("bpm"), m.get("words", ""))) for m in _um367]
             if _auto_off367:
                 _txts.append((0, TEMPO_AUTO_PREFIX + " off"))
+            for _h in _hid367:
+                _txts.append((int(_h), TEMPO_HIDE_PREFIX))
             for _t, _txt in _txts:
                 try:
                     _txt.encode("latin-1")   # MIDI text is single-byte; skip rather than fail the save
@@ -5336,6 +5349,7 @@ class Song:
         new_song._orphan_events = list(getattr(self, "_orphan_events", None) or [])
         new_song.tempo_marks = [dict(m) for m in (getattr(self, "tempo_marks", None) or [])]   # v22ze-367
         new_song.show_auto_tempo = getattr(self, "show_auto_tempo", True)
+        new_song.tempo_hidden = list(getattr(self, "tempo_hidden", None) or [])   # v22ze-368
         if new_song.tempo == self.tempo:  # v22ze-137: keep tempo changes
             new_song.tempo_map = list(getattr(self, "tempo_map", None) or [])
             new_song._tempo_map_for = getattr(self, "_tempo_map_for", None)
@@ -21435,11 +21449,12 @@ class MidisoftStudio:
             rows.clear()
             mm = _bars()
             ours = {_tm_bar_index(mm, m["tick"]): m for m in (getattr(song, "tempo_marks", None) or [])} if mm else {}
+            hid = {_tm_bar_index(mm, t) for t in (getattr(song, "tempo_hidden", None) or [])} if mm else set()
             if getattr(song, "show_auto_tempo", True) and mm:
                 for i, b in sorted(_tempo_marks(song, mm).items()):
                     if i not in ours:
-                        lst.insert(tk.END, "Bar %d:  %s     (from the file)" % (i + 1, _tempo_mark_text(b, "")))
-                        rows.append(("auto", i, b, ""))
+                        lst.insert(tk.END, "Bar %d:  %s     (from the file%s)" % (i + 1, _tempo_mark_text(b, ""), ", hidden" if i in hid else ""))
+                        rows.append(("hidden" if i in hid else "auto", i, b, ""))
             for i, m in sorted(ours.items()):
                 lst.insert(tk.END, "Bar %d:  %s" % (i + 1, _tempo_mark_text(m.get("bpm"), m.get("words", ""))))
                 rows.append(("own", i, m.get("bpm"), m.get("words", "")))
@@ -21459,6 +21474,7 @@ class MidisoftStudio:
         msg = tk.StringVar(value="Leave Speed empty for words only, or Words empty for a number only.")
         tk.Label(dlg, textvariable=msg, bg=BG, fg=MUTED, wraplength=400, justify="left", font=("TkDefaultFont", 8)).pack(padx=16, pady=(4, 2), anchor="w")
         auto_var = tk.IntVar(value=1 if getattr(song, "show_auto_tempo", True) else 0)
+        rm_var = tk.StringVar(value="Remove")   # v22ze-368: Remove / Hide / Show again, by what is picked in the list
 
         def _redraw():
             try:
@@ -21525,10 +21541,33 @@ class MidisoftStudio:
             song.show_auto_tempo = bool(on)
             _push("Tempo marks from the file", before)
 
+        def hide_mark(bar):   # v22ze-368: take away one mark that comes from the file
+            mm = _bars()
+            if not mm or not 1 <= bar <= len(mm):
+                return "This piece has %d bars." % len(mm)
+            if bar - 1 not in _tempo_marks(song, mm):
+                return "There is no mark from the file in bar %d." % bar
+            before = _tm_snapshot(song)
+            song.tempo_hidden = sorted(set(getattr(song, "tempo_hidden", None) or []) | {mm[bar - 1][1]})
+            _push("Hide tempo mark", before)
+            return ""
+
+        def show_mark(bar):
+            mm = _bars()
+            old = list(getattr(song, "tempo_hidden", None) or [])
+            keep = [t for t in old if not mm or _tm_bar_index(mm, t) != bar - 1]
+            if len(keep) == len(old):
+                return "That mark is not hidden."
+            before = _tm_snapshot(song)
+            song.tempo_hidden = keep
+            _push("Show tempo mark", before)
+            return ""
+
         def _picked(_e=None):
             sel = lst.curselection()
             if sel and sel[0] < len(rows):
                 _k, i, b, w = rows[sel[0]]
+                rm_var.set({"own": "Remove", "auto": "Hide", "hidden": "Show again"}[_k])
                 bar_var.set(str(i + 1))
                 bpm_var.set("" if not b else str(b))
                 words_var.set(w or "")
@@ -21539,19 +21578,26 @@ class MidisoftStudio:
             msg.set(add_mark(bar_var.get(), bpm_var.get(), words_var.get()) or "Done.")
 
         def _remove():
-            msg.set(remove_mark(int(bar_var.get())) if bar_var.get().strip().isdigit() else "Pick one of your marks in the list.")
+            sel = lst.curselection()
+            if sel and sel[0] < len(rows):
+                kind, i = rows[sel[0]][0], rows[sel[0]][1]
+                msg.set((remove_mark(i + 1) if kind == "own" else hide_mark(i + 1) if kind == "auto" else show_mark(i + 1)) or "Done.")
+            elif bar_var.get().strip().isdigit():
+                msg.set(remove_mark(int(bar_var.get())) or "Done.")
+            else:
+                msg.set("Pick a mark in the list first.")
 
         tk.Checkbutton(dlg, text="Show the tempo marks that come from the file's own tempo changes", variable=auto_var, bg=BG, fg=FG,
                        selectcolor=ENTRY, activebackground=BG, activeforeground=FG, wraplength=400, justify="left",
                        command=lambda: set_auto(auto_var.get())).pack(padx=16, pady=(2, 4), anchor="w")
         btn_row = tk.Frame(dlg, bg=BG)
         btn_row.pack(padx=16, pady=(4, 12), anchor="e")
-        tk.Button(btn_row, text="Remove", command=_remove, **bb).pack(side=tk.LEFT, padx=(0, 6))
+        tk.Button(btn_row, textvariable=rm_var, command=_remove, **bb).pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(btn_row, text="Add / Replace", command=_add, **bb).pack(side=tk.LEFT, padx=(0, 6))
         tk.Button(btn_row, text="Close", command=dlg.destroy, **bb).pack(side=tk.LEFT)
         self._dialog_help_button(dlg, btn_row, "setting-the-speed-time-key-and-title")
         _fill()
-        dlg.test_api = {"add": add_mark, "remove": remove_mark, "auto": set_auto, "rows": lambda: list(rows)}
+        dlg.test_api = {"add": add_mark, "remove": remove_mark, "hide": hide_mark, "show": show_mark, "auto": set_auto, "rows": lambda: list(rows)}
         return dlg
 
     def _open_score_setup(self):
