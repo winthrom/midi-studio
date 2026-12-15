@@ -18709,6 +18709,149 @@ def _hand_follow_apply(song, rh_i, lh_i, near=None):
     return _easy_apply(song, plan, lambda e: True)
 
 
+# ── Learned hand helper (v22ze-369) ─────────────────────────────────────────────
+# A logistic regression, 30 numbers per note, fitted on the HANNDS files (github.com/cemfi/hannds, MIT licence; no HANNDS music is in this
+# program).  tools/fit_hand_helper.py refits the four constants below.  See docs/MAINTAINING.md.
+_HL_MEAN = [65.4752, 0.441366, 65.4752, -1.04721e-17, 11.4771, 2.21531, 0.607657, 0.607657, 0.441366, 0.561108, -0.000349521, -0.000349521, -7.38418, 9.09147, 0.556375, -7.32766, 9.05619, 0.558777, -8.1379, 10.3336, 0.558505, 4.02291, 4.02291, 8.47437, 0.305091, 0.643958, -0.425473, 0.36344, -0.425473, -0.36344]
+_HL_SCALE = [13.4413, 0.49655, 11.2324, 7.38245, 12.8295, 1.33304, 0.958106, 0.958106, 0.369182, 0.918647, 15.1412, 15.1412, 11.2932, 11.9687, 0.221089, 11.3349, 11.936, 0.222742, 11.7907, 12.1419, 0.136459, 7.30687, 7.30687, 9.65624, 0.460446, 0.478828, 11.7782, 11.7292, 13.9006, 13.8591]
+_HL_W = [-1.04073, 0.265871, 0.448366, -2.57705, -1.14291, 0.242219, -0.418484, 0.75549, 0.185549, 0.0432175, 0.17089, -0.0695699, -0.864844, -0.443208, -0.137845, -0.884079, -0.650088, -0.118513, 0.277119, 0.145344, -0.231301, 0.72906, -0.575465, 0.551434, 0.149355, -0.0598266, 0.302662, -0.341158, -1.11219, -1.08401]
+_HL_B = -0.571517
+
+
+def _hl_features(notes, tpb):
+    """v22ze-369: the numbers the learned hand helper looks at, one row of 30 per note.
+    notes: [(tick, pitch, duration, hand)] sorted by (tick, pitch); hand 0 = right, 1 = left (where the note is now)."""
+    import bisect as _bs
+    n = len(notes)
+    t = [x[0] / tpb for x in notes]
+    p = [float(x[1]) for x in notes]
+    d = [x[2] / tpb for x in notes]
+    pr = [x[3] for x in notes]
+    gid = [0] * n
+    first = [0]
+    st = 0
+    g = 0
+    for i in range(1, n):
+        if t[i] - t[st] > 1 / 16:
+            st = i
+            g += 1
+            first.append(i)
+        gid[i] = g
+    ng = g + 1
+    last = first[1:] + [n]
+    cs_r = [0.0]
+    cs_rn = [0]
+    cs_l = [0.0]
+    cs_ln = [0]
+    for i in range(n):
+        cs_r.append(cs_r[-1] + (p[i] if pr[i] == 0 else 0.0))
+        cs_rn.append(cs_rn[-1] + (1 if pr[i] == 0 else 0))
+        cs_l.append(cs_l[-1] + (p[i] if pr[i] == 1 else 0.0))
+        cs_ln.append(cs_ln[-1] + (1 if pr[i] == 1 else 0))
+    cm = []
+    ctop = []
+    cbot = []
+    cpr = []
+    for k in range(ng):
+        q = p[first[k]:last[k]]
+        cm.append(sum(q) / len(q))
+        ctop.append(max(q))
+        cbot.append(min(q))
+        cpr.append(sum(pr[first[k]:last[k]]) / len(q))
+    rows = [None] * n
+    for k in range(ng):
+        s, e = first[k], last[k]
+        m = e - s
+        order = sorted(range(m), key=lambda j: p[s + j])
+        for j, o in enumerate(order):
+            i = s + o
+            rows[i] = [p[i], float(pr[i]), cm[k], p[i] - cm[k], ctop[k] - cbot[k], float(m), float(m - 1 - j), float(j), cpr[k], d[i],
+                       (p[i] - p[i - 1]) if i > 0 else 0.0, (p[i + 1] - p[i]) if i < n - 1 else 0.0]
+    for lo, hi in ((-2.0, 0.0), (0.0, 2.0), (-8.0, 8.0)):
+        for i in range(n):
+            i0 = _bs.bisect_left(t, t[i] + lo)
+            i1 = _bs.bisect_right(t, t[i] + hi)
+            rn = cs_rn[i1] - cs_rn[i0]
+            ln = cs_ln[i1] - cs_ln[i0]
+            mid = (cs_r[i1] - cs_r[i0]) / rn if rn > 0 else p[i]
+            mil = (cs_l[i1] - cs_l[i0]) / ln if ln > 0 else p[i]
+            rows[i] += [p[i] - mid, p[i] - mil, rn / max(rn + ln, 1)]
+    for k in range(ng):
+        s, e = first[k], last[k]
+        m = e - s
+        order = sorted(range(m), key=lambda j: p[s + j])
+        qs = [p[s + j] for j in order]
+        pm = cm[k - 1] if k > 0 else cm[k]
+        nm = cm[k + 1] if k < ng - 1 else cm[k]
+        gaps = [qs[j + 1] - qs[j] for j in range(m - 1)]
+        lg = max(gaps) if gaps else 0.0
+        lgi = gaps.index(lg) if gaps else 0
+        fits = 1.0 if (qs[-1] - qs[0]) <= 12 else 0.0
+        for j, o in enumerate(order):
+            i = s + o
+            below = qs[j] - qs[j - 1] if j > 0 else 0.0
+            above = qs[j + 1] - qs[j] if j < m - 1 else 0.0
+            isb = 1.0 if (m > 1 and j <= lgi) else 0.0
+            rows[i] += [below, above, lg, isb, fits, cm[k] - pm, nm - cm[k], p[i] - pm, p[i] - nm]
+    return rows, first, last
+
+
+def _hl_score(row):
+    import math as _m
+    z = _HL_B
+    for x, mu, sc, w in zip(row, _HL_MEAN, _HL_SCALE, _HL_W):
+        z += (x - mu) / sc * w
+    return 1.0 / (1.0 + _m.exp(-max(-30.0, min(30.0, z))))
+
+
+def _hand_learned(notes, tpb, max_span=12, max_notes=5):
+    """v22ze-369: a second opinion on every chord.  Returns a hand (0 right, 1 left) for each note.
+    The model says how likely each note is a left-hand note; each chord is then split at the one place (lowest notes left,
+    the rest right) that fits that chance best and that one hand of the chosen size can play."""
+    import math as _m
+    if len(notes) < 2:
+        return [x[3] for x in notes]
+    rows, first, last = _hl_features(notes, tpb)
+    pl = [_hl_score(r) for r in rows]
+    out = [0] * len(notes)
+    for s, e in zip(first, last):
+        idx = sorted(range(s, e), key=lambda i: notes[i][1])
+        m = len(idx)
+        ps = [notes[i][1] for i in idx]
+        pp = [min(1 - 1e-4, max(1e-4, pl[i])) for i in idx]
+        best = None
+        for k in range(m + 1):          # the lowest k notes go to the left hand
+            cost = -(sum(_m.log(x) for x in pp[:k]) + sum(_m.log(1 - x) for x in pp[k:]))
+            if m > 1:
+                for part in (ps[:k], ps[k:]):
+                    if len(part) > max_notes or (len(part) > 1 and part[-1] - part[0] > max_span):
+                        cost += 1e6
+            if best is None or cost < best[0]:
+                best = (cost, k)
+        for j, i in enumerate(idx):
+            out[i] = 1 if j < best[1] else 0
+    return out
+
+
+def _hand_learned_apply(song, rh_i, lh_i, span=12, max_notes=5):
+    """v22ze-369: after Follow the hands, look at every chord again with the learned helper and move the notes it puts in the other hand.
+    Staff only.  Returns the number of notes moved."""
+    tpb = float(song.ticks_per_beat)
+    heads = []
+    for ti in (rh_i, lh_i):
+        for n in song.tracks[ti].notes:
+            if getattr(n, "articulation", "") == "tie_continuation":
+                continue
+            heads.append((ti, n))
+    heads.sort(key=lambda x: (x[1].tick, x[1].pitch))
+    notes = [(n.tick, n.pitch, max(1, n.duration), 0 if ti == rh_i else 1) for ti, n in heads]
+    hands = _hand_learned(notes, tpb, span, max_notes)
+    fig = [(ti, n) for (ti, n), h in zip(heads, hands) if h == 0]
+    mel = [(ti, n) for (ti, n), h in zip(heads, hands) if h == 1]
+    plan = [{"figure": fig, "melody": mel, "fig_hand": rh_i, "mel_hand": lh_i}]
+    return _easy_apply(song, plan, lambda e: True)
+
+
 # ── Split pitch: counting from middle C (v22ze-354) ──────────────────────────
 # The person counts white keys from middle C (C4, MIDI 60): +1 is D4, +2 is E4 ... and -1 is B3, -2 is A3 ...
 # A half step is the black key beside a white key: +1/2 is C#4, +1-1/2 is D#4, -1-1/2 is Bb3.  Note names (D4, Bb3, C#4) work too.
@@ -24268,7 +24411,8 @@ class MidisoftStudio:
             for _v, _t in ((1, "Follow the hands (standard now)"),
                            (0, "By pitch and reach only (the older way)"),
                            (2, "By pitch and reach, and follow the hands where the split looks wrong"),
-                           (3, "Follow the hands, and keep each hand within its reach (new, try it)")):
+                           (3, "Follow the hands, and keep each hand within its reach (new, try it)"),
+                           (4, "Follow the hands, then check each chord with a learned helper (new, try it)")):
                 if _v == 0:   # v22ze-356: the Split pitch button sits on the same line as this choice
                     _rf = tk.Frame(hf, bg=BG)
                     _rf.pack(anchor="w", fill="x")
@@ -24567,12 +24711,14 @@ class MidisoftStudio:
             # and every other instrument; only decide RH/LH.
             result = self.song.rationalize_keep_audio(params=params)
             _mode = int(_FC_OPTS.get("hands", 1))   # v22ze-258, 344
-            if _mode in (1, 2, 3):
+            if _mode in (1, 2, 3, 4):
                 _ri, _li = _hand_tracks(result)
                 if _ri is not None and _li is not None:
                     _hand_follow_apply(result, _ri, _li, near=(_hand_suspects(result, _ri, _li) if _mode == 2 else None))
                     if _mode == 3:   # v22ze-345
                         _hand_reach_apply(result, _ri, _li, span=int(_hand_opts[0]))
+                    if _mode == 4:   # v22ze-369
+                        _hand_learned_apply(result, _ri, _li, span=int(_hand_opts[0]), max_notes=int(_hand_opts[1]))
             if _mode == 0 and int(_FC_OPTS.get("split", 0)) > 0:   # v22ze-354: the person's own split pitch
                 _ri, _li = _hand_tracks(result)
                 if _ri is not None and _li is not None:

@@ -819,3 +819,19 @@ Now the list rows have three kinds: `own`, `auto` (from the file) and `hidden`. 
 `song.tempo_hidden` (list of bar-start ticks) and saved as a marker event `MS-TEMPO-HIDE:` at that tick in the first track (`TEMPO_HIDE_PREFIX`; `_tm_decode`
 returns `("hide",)`); `_load_tempo_marks` reads it, `_tempo_marks_all` filters it, undo/redo (`_tm_snapshot`/`_tm_restore`, key `hidden`) and `new_song` keep it.
 The tempo events themselves are never changed, so the playback speed is not affected.  Test: `tests/test_tempo_marks_hide_368.py`.
+
+### The learned hand helper (v22ze-369, 2026-12-15)
+
+Separate Hands has a fifth choice (`_FC_OPTS["hands"] == 4`): the standard pipeline (first separator, then Follow the hands), then `_hand_learned_apply`.
+For every note `_hl_features` makes 30 numbers (pitch, the hand it is in now, its place in its chord and the gaps inside the chord, how far it is from where each
+hand has been over the last 2 beats, the next 2 beats and the 16 beats around it, how the chord and the notes next to it move), a logistic regression
+(`_HL_MEAN`, `_HL_SCALE`, `_HL_W`, `_HL_B`) gives the chance that the note is a left-hand note, and `_hand_learned` then divides each chord at the one place (lowest
+notes left) that fits those chances best and respects the person's hand size and finger count.  The notes are moved with the same `_easy_apply` that Follow the hands uses.
+Pure Python; numpy and scikit-learn are needed only by `tools/fit_hand_helper.py`, which prints new constants and a Monte Carlo check (fit on half of the HANNDS pieces,
+score on the other half).  The constants were fitted on all 122 HANNDS files (cemfi/hannds, MIT licence; no HANNDS file or music is in this repository; the credit is
+in the code comment and here).  Results at the time (20 random halves, split by piece): standard 92.1%, helper 92.9% of notes in the labelled hand, +0.8 points,
+sd 0.14, worst trial +0.5; splitting by work (all movements of a piece in the same half) gave the same.  The per-chord limits made no difference to accuracy
+(+0.1) and the helper's raw chords broke the one-hand limits in 0.3% of chords (the human labels: 0.2%, the first separator: 0.7%).  Not tried: iterating the helper,
+using the first separator's own guess as a feature (+0.1 more), gradient boosting (+1.4, too big to ship).
+**Measure the standard choice with `score_hannds.py --mode 1`**: the old script stopped after the first separator and so showed about 86% where people really get
+about 92%.  The final check against PIG has not been done; it is meant to be run once.  The choice is not the default yet; make it the default after more real use.
