@@ -509,6 +509,61 @@ def _tlog_state(app):
         return {}
 
 
+_MENU_ITEM_HELP = {   # v22ze-372: one line for each item in the drop-down menus; shown beside the menu when the pointer rests on the item
+    "New": "Start a new, empty piece.",
+    "Open…": "Open a MIDI file from the disk.",
+    "Close Piece": "Close the current piece, and the correction windows that belong to it.",
+    "Save": "Write the music to a MIDI file. If the file came from the disk, the program asks first so your original stays safe.",
+    "Save As…": "Write the music to a new file. The suggested name ends in -edited, so the original keeps its own name.",
+    "Export": "Send the music to a notation program, or write it as LilyPond.",
+    "Open in MuseScore (via MIDI)…": "Open the piece in MuseScore, if it is installed, by way of a MIDI file.",
+    "LilyPond (.ly)…": "Write the piece as a LilyPond file.",
+    "Print Score (via LilyPond)…": "Print a high-quality score. It uses LilyPond.",
+    "Close Program": "Close MIDI Studio.",
+    "Undo": "Step back through your changes, one at a time.",
+    "Redo": "Step forward again through changes you undid.",
+    "Editing tabs On/Off": "Turn the Score's editing tabs on or off.",
+    "Hear selected notes": "Sound the notes you select in the Score briefly, so you can hear what you picked.",
+    "Add Track": "Add a new, empty instrument line.",
+    "Delete Track": "Delete an instrument line.",
+    "Combine Tracks…": "Merge several instrument lines into one.",
+    "Separate Channels…": "Split one track that holds several instruments into one track for each.",
+    "Auto-Correct Score…": "Run the safe repairs in one go, then show what changed.",
+    "Remove Short Rests…": "Close the tiny gaps between notes.",
+    "Fix Measures…": "Find staves whose music runs past a barline and fix them one measure at a time.",
+    "Fix Chords…": "Find chords that no hand could play and choose what to do about them.",
+    "Rationalize Score…": "Work out the hands, the measures and the time signature of a human-played file in one step.",
+    "Quantize… (changes the sound)": "Snap note times to a grid. This changes the sound.",
+    "Compare with Original…": "Report what is different from the file as you opened it.",
+    "Suggest Marks…": "Suggest staccato and accent marks from how the music was played.",
+    "Soft Notes…": "Find notes played so softly they are probably accidents.",
+    "Score Settings…": "Set the title, composer, speed, time signature and the number of measures.",
+    "Key Signature…": "Choose the key signature.",
+    "Tempo Marks…": "Add tempo marks of your own to the score, or hide the ones that come from the file.",
+    "Score View": "Show the music as printed notation.",
+    "Piano Roll": "Show the music as a piano roll.",
+    "Piano Roll (vertical)": "Show the piano roll turned upright.",
+    "MIDI List": "Show every note and event in a list.",
+    "Lyrics (karaoke)": "Show the words of the piece, large, while it plays.",
+    "Edit lyrics...": "Type or change the words of the piece.",
+    "Mixer": "Show the volume of each instrument, with mute and solo.",
+    "Listening speed": "Change only how fast you hear the music, not the music itself.",
+    "Other speed… (Score Settings)": "Type any listening speed in Score Settings.",
+    "MIDI I/O Info": "Show what the program found for sound output and for a connected keyboard.",
+    "MIDI Output Device…": "Choose which synthesizer makes the sound, and its volume.",
+    "Quantization": "Choose the grid size for the score.",
+    "Grace Cleanup": "Whether to delete extremely short notes. It starts Off, because it deletes notes.",
+    "User Guide (PDF)": "Open the User Guide.",
+    "Where do I find…?": "Type a word such as speed or print and it tells you which menu has it.",
+    "Send a Problem Report…": "Prepare a problem report to send to the author.",
+    "Tester Log": "Choose whether the program keeps a log of what you use, on this computer only.",
+    "Show the log folder": "Open the folder that holds the tester log.",
+    "Check for Updates…": "Look on the project's GitHub page for a newer version. It never installs anything by itself.",
+    "Update check at startup": "Choose whether the program looks for a newer version once a day.",
+    "About…": "Show the version number and the credits.",
+}
+
+
 class TkPopupMenu(tk.Toplevel):
     """A dropdown/context menu built entirely from ordinary Tk widgets in
     a real Toplevel window, instead of Tk's native tk.Menu popup.
@@ -589,6 +644,7 @@ class TkPopupMenu(tk.Toplevel):
         for w in self._row_widgets:
             w.destroy()
         self._row_widgets = []
+        self._tips = []   # v22ze-372
         for kind, label, payload, accel, tooltip in self._items:
             if kind == "separator":
                 sep = tk.Frame(self, height=1, bg=self._SEP)
@@ -648,8 +704,10 @@ class TkPopupMenu(tk.Toplevel):
             for w in widgets:
                 w.bind("<Enter>", _hover_on)
                 w.bind("<Leave>", _hover_off)
-            if tooltip:
-                _tt(row, tooltip)
+            _tipt = tooltip or _MENU_ITEM_HELP.get(text_lbl.strip())   # v22ze-372
+            if _tipt:
+                for _w in widgets:
+                    self._tips.append(ToolTip(_w, _tipt, delay=700, side="right"))
 
             if kind == "command":
                 cmd = payload
@@ -791,6 +849,8 @@ class TkPopupMenu(tk.Toplevel):
         return False
 
     def unpost(self):
+        for _t in getattr(self, "_tips", []):   # v22ze-372
+            _t._hide()
         if self._submenu_open is not None:
             self._submenu_open.unpost()
             self._submenu_open = None
@@ -17679,11 +17739,12 @@ class ToolTip:
     users need in-place explanations rather than hunting through menus.
     """
 
-    def __init__(self, widget, text, delay=500, wraplength=280):
+    def __init__(self, widget, text, delay=500, wraplength=280, side=None):
         self.widget = widget
         self.text = text
         self.delay = delay
         self.wraplength = wraplength
+        self.side = side   # v22ze-372: "right" puts the tip beside the menu the widget is in
         self.tip_window = None
         self._after_id = None
         widget.bind("<Enter>", self._schedule, add="+")
@@ -17732,6 +17793,13 @@ class ToolTip:
                 padx=6,
                 pady=4,
             ).pack()
+            if self.side == "right":   # v22ze-372: beside a menu, so the tip does not cover the next item
+                tw.update_idletasks()
+                top = self.widget.winfo_toplevel()
+                x = top.winfo_rootx() + top.winfo_width() + 4
+                if x + tw.winfo_reqwidth() > self.widget.winfo_screenwidth():
+                    x = max(0, top.winfo_rootx() - tw.winfo_reqwidth() - 4)
+                tw.wm_geometry("+%d+%d" % (x, self.widget.winfo_rooty()))
         except Exception:
             self.tip_window = None
 

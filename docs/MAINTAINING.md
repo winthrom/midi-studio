@@ -847,3 +847,11 @@ tabs, which now have entries too: `"notes"`, `"raw events"`).  A new tab needs a
 `_MENU_BAR_HELP` (just above `TkMenuBar`) holds one line for each menu name across the top; `TkMenuBar.add_cascade` gives the name's label a `ToolTip` with that line.
 It is a separate list from `_HELP_TOPICS` on purpose: right-click help looks a widget up by its text, and "Help" or "Edit" would then also match any button of that name.
 A new top-row menu needs a line in `_MENU_BAR_HELP`; `tests/test_menu_tips_371.py` fails when one is missing or when a line has no menu.  Items inside the drop-down menus have no tips.
+
+### Hover help on the items in the menus (v22ze-372, 2026-12-15)
+
+`_MENU_ITEM_HELP` (just above `TkPopupMenu`) holds one line per menu item, keyed by the label without its accelerator.  `TkPopupMenu._build_rows` gives every widget of an item row a
+`ToolTip(..., side="right")` with that line, or with the item's own `tooltip=` when it has one (Separate Hands, Easy to Play, Octave Lines, Fingering Numbers and MusicXML do); the tips are
+kept in `self._tips` and `unpost` hides them.  `ToolTip(side="right")` puts the tip beside the menu so it does not cover the next item, and on the left when there is no room.
+Items of the same label in other pop-up menus get the same line.  Not covered on purpose: the On/Off rows, the quantization sizes and the listening speeds (their parent item has a line).
+`tests/test_menu_item_tips_372.py` fails when a menu item of `_build_menu` has no line or a line has no item.

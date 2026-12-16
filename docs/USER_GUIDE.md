@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v371
+subtitle: For MIDI Studio 0.4.3-dev v372
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -144,7 +144,7 @@ That is all you need to listen. Everything else in this guide is optional.
 
 ## The menus
 
-Rest the pointer on a menu name across the top (**File**, **Edit**, **Tracks**, **Fix File**, **Playing**, **Score**, **View**, **Setup**, **Help**) for a moment and a small box says what is in that menu.
+Rest the pointer on a menu name across the top (**File**, **Edit**, **Tracks**, **Fix File**, **Playing**, **Score**, **View**, **Setup**, **Help**) for a moment and a small box says what is in that menu. Do the same on an item inside a menu and the box appears beside the menu, saying what that item does.
 
 Most windows that ask you to choose something have a **Help** button (or press **F1**). It opens this guide at the section for that window, in your web browser. The window then tells you where it opened, because the browser can open behind MIDI Studio.
 
