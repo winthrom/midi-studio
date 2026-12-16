@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v369
+subtitle: For MIDI Studio 0.4.3-dev v370
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -127,7 +127,7 @@ That is all you need to listen. Everything else in this guide is optional.
 
 ## The row of buttons across the top
 
-**Help on a button or tab.** Right-click a button or a tab (on a Mac, Control-click or click with two fingers) and a small box says what it does, with a line that opens this guide at the right section. Or put the pointer over it and press **F1**. This works on the buttons in this section and the next, and on the editing tabs.
+**Help on a button or tab.** Right-click a button or a tab (on a Mac, Control-click or click with two fingers) and a small box says what it does, with a line that opens this guide at the right section. Or put the pointer over it and press **F1**. This works on the buttons in this section and the next, and on the editing tabs. The tabs also explain themselves without a click: rest the pointer on a tab for a moment and the same line appears (this holds for the editing tabs and for the **Notes** and **Raw Events** tabs of the list view).
 
 | Button | What it does |
 |---|---|

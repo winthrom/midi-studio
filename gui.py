@@ -10314,6 +10314,7 @@ class MidiListView(tk.Toplevel):
         nb = ttk.Notebook(self)
         nb.pack(fill=tk.BOTH, expand=True, padx=2, pady=2)
         self._nb = nb
+        NotebookTabTips(nb)   # v22ze-370
 
         # Tab 1 — Notes
         notes_frame = tk.Frame(nb)
@@ -12284,6 +12285,7 @@ class ScoreView(tk.Frame):
                 side=tk.RIGHT, padx=2)
         nb.bind("<Button-3>", self._tab_menu)
         nb.bind("<Button-1>", self._tab_click, add="+")
+        NotebookTabTips(nb)   # v22ze-370
         self._select_tab = t6
         self._set_edit(False)
         tk.Frame(tb, width=1, bg="#aaa").pack(side=tk.LEFT, fill=tk.Y, padx=8, pady=2)
@@ -17728,6 +17730,86 @@ class ToolTip:
             self.tip_window = None
 
 
+class NotebookTabTips:   # v22ze-370
+    """Hover help on the tabs of a ttk.Notebook: rest the pointer on a tab and the same one-line help that a right-click shows appears.
+    The text comes from help_topic_for(tab label), so there is one list of help lines for both."""
+
+    def __init__(self, nb, delay=600, wraplength=300):
+        self.nb = nb
+        self.delay = delay
+        self.wraplength = wraplength
+        self.tip_window = None
+        self._after_id = None
+        self._cur = None
+        nb.bind("<Motion>", self._motion, add="+")
+        nb.bind("<Leave>", self._leave, add="+")
+        nb.bind("<ButtonPress>", self._hide, add="+")
+        nb.bind("<<NotebookTabChanged>>", self._hide, add="+")
+
+    def _index_at(self, x, y):
+        try:
+            return int(self.nb.index("@%d,%d" % (x, y)))
+        except Exception:
+            return None
+
+    def text_for(self, idx):
+        try:
+            topic = help_topic_for(self.nb.tab(idx, "text"))
+        except Exception:
+            return ""
+        return topic[1] if topic else ""
+
+    def _motion(self, event):
+        idx = self._index_at(event.x, event.y)
+        if idx == self._cur:
+            return
+        self._hide()
+        self._cur = idx
+        if idx is not None:
+            try:
+                self._after_id = self.nb.after(self.delay, lambda: self._show(idx))
+            except Exception:
+                pass
+
+    def _show(self, idx):
+        self._after_id = None
+        text = self.text_for(idx)
+        if self.tip_window or not text:
+            return
+        try:
+            px, py = self.nb.winfo_pointerxy()
+            tw = tk.Toplevel(self.nb)
+            self.tip_window = tw
+            tw.wm_overrideredirect(True)
+            tw.wm_geometry("+%d+%d" % (px + 10, py + 20))
+            try:
+                tw.attributes("-topmost", True)
+            except Exception:
+                pass
+            tk.Label(tw, text=text, justify=tk.LEFT, bg="#1a1a1a", fg="#e8e8e0", relief=tk.SOLID, borderwidth=1,
+                     font=("TkDefaultFont", 8), wraplength=self.wraplength, padx=6, pady=4).pack()
+        except Exception:
+            self.tip_window = None
+
+    def _leave(self, event=None):
+        self._cur = None
+        self._hide()
+
+    def _hide(self, event=None):
+        if self._after_id:
+            try:
+                self.nb.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+        if self.tip_window:
+            try:
+                self.tip_window.destroy()
+            except Exception:
+                pass
+            self.tip_window = None
+
+
 def _tt(widget, text, delay=500):
     """Shorthand: attach a ToolTip to widget, return widget for chaining."""
     ToolTip(widget, text, delay=delay)
@@ -17774,6 +17856,8 @@ _HELP_TOPICS = {
     "clef": (_HELP_TABS, "Change a clef inside the piece. The sound does not change."),
     "octave": (_HELP_TABS, "Show high or low notes with an 8va, 8vb, 15ma or 15mb mark."),
     "select": (_HELP_TABS, "Turn editing on, delete the selected notes, or move them to the other staff."),
+    "notes": (_HELP_VIEWS, "Every note of this track in a list: start, pitch, length and loudness. Click a heading to sort. Double-click to change a loudness."),   # v22ze-370
+    "raw events": (_HELP_VIEWS, "Every event of this track, such as tempo, instrument, pedal and key changes. For reading only. Click a heading to sort."),
     "apply to selection": (_HELP_TABS, "Apply the values picked on the tabs to the selected notes, as one step that Undo takes back."),
 }
 _HELP_BUTTON_CLASSES = ("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton", "Menubutton")
