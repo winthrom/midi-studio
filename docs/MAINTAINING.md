@@ -841,3 +841,9 @@ about 92%.  The final check against PIG has not been done; it is meant to be run
 `NotebookTabTips(nb)` (next to `ToolTip`) shows a one-line tip after 600 ms when the pointer rests on a tab of a ttk.Notebook.  The line is `help_topic_for(tab label)`, the same
 `_HELP_TOPICS` entry that right-click help uses, so there is one list of help lines.  It is attached to both notebooks (the Score's editing tabs and the list view's Notes / Raw Events
 tabs, which now have entries too: `"notes"`, `"raw events"`).  A new tab needs an entry in `_HELP_TOPICS`; `tests/test_tab_tips_370.py` fails when a `nb.add(..., text="...")` has none.
+
+### Hover help on the menu names (v22ze-371, 2026-12-15)
+
+`_MENU_BAR_HELP` (just above `TkMenuBar`) holds one line for each menu name across the top; `TkMenuBar.add_cascade` gives the name's label a `ToolTip` with that line.
+It is a separate list from `_HELP_TOPICS` on purpose: right-click help looks a widget up by its text, and "Help" or "Edit" would then also match any button of that name.
+A new top-row menu needs a line in `_MENU_BAR_HELP`; `tests/test_menu_tips_371.py` fails when one is missing or when a line has no menu.  Items inside the drop-down menus have no tips.

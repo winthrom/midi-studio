@@ -825,6 +825,19 @@ class TkPopupMenu(tk.Toplevel):
         pass
 
 
+_MENU_BAR_HELP = {   # v22ze-371: one line for each menu name across the top; shown when the pointer rests on the name
+    "File": "Start, open, close and save a piece, and send it to MusicXML, MuseScore, LilyPond or the printer.",
+    "Edit": "Undo and redo, turn the editing tabs on or off, and hear the selected notes.",
+    "Tracks": "Add, delete or combine instrument lines, or separate channels.",
+    "Fix File": "Repairs for a messy file: Auto-Correct, Separate Hands, measures, chords, Rationalize, Quantize, and a comparison with the original.",
+    "Playing": "Make a piece easier to play: hand over hand, octave lines, fingering numbers, suggested marks and soft notes.",
+    "Score": "How the score is drawn: settings, key signature, tempo marks, quantization and grace-note cleanup.",
+    "View": "Choose how to look at the music (score, piano roll, list, mixer), the lyrics, and the listening speed.",
+    "Setup": "Check the MIDI connections and choose the MIDI output device.",
+    "Help": "Open the User Guide, find a feature, send a problem report, and manage the update check and the tester log.",
+}
+
+
 class TkMenuBar(tk.Frame):
     """Replacement for the native root.config(menu=...) menu bar, built
     from ordinary Tk widgets so its dropdowns are TkPopupMenu instances
@@ -859,6 +872,8 @@ class TkMenuBar(tk.Frame):
             font=("TkDefaultFont", 10),
         )
         lbl.pack(side="left")
+        if _MENU_BAR_HELP.get(label):   # v22ze-371
+            lbl._tip = ToolTip(lbl, _MENU_BAR_HELP[label])
         lbl.bind("<Enter>", lambda e: lbl.configure(bg=self._HOVER))
         lbl.bind(
             "<Leave>",
