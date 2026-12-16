@@ -41,7 +41,7 @@ m.add_command(label="Own tip", command=lambda: None, tooltip="a line given with 
 m._build_rows()
 root.update()
 tips = m._tips
-if len(tips) != 2 * 2 + 2 * 1 + 0 and len(tips) < 5: print("tips: %d" % len(tips)); sys.exit(1)
+if len(tips) < 5: print("tips: %d" % len(tips)); sys.exit(1)
 texts = {t.text for t in tips}
 if texts != {gui._MENU_ITEM_HELP["Undo"], "a line given with the item"}: print("texts: %r" % texts); sys.exit(1)
 if any(t.side != "right" for t in tips): print("tips go beside the menu"); sys.exit(1)

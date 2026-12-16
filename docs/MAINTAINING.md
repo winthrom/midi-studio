@@ -855,3 +855,8 @@ A new top-row menu needs a line in `_MENU_BAR_HELP`; `tests/test_menu_tips_371.p
 kept in `self._tips` and `unpost` hides them.  `ToolTip(side="right")` puts the tip beside the menu so it does not cover the next item, and on the left when there is no room.
 Items of the same label in other pop-up menus get the same line.  Not covered on purpose: the On/Off rows, the quantization sizes and the listening speeds (their parent item has a line).
 `tests/test_menu_item_tips_372.py` fails when a menu item of `_build_menu` has no line or a line has no item.
+
+### Two tests of the tab tips no longer assume where the tabs are (v22ze-373, 2026-12-15)
+
+`tests/test_tab_tips_370.py` looked for tab 0 at the left edge of the notebook; on a Mac the tabs are centred, so macOS 3.9 and 3.11 found no tab there.  It now searches the tab row for a
+point that is on tab 0.  A loose size check in `tests/test_menu_item_tips_372.py` was tidied at the same time.  No change to the program.

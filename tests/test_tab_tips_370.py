@@ -32,9 +32,16 @@ for name in ("Note/Rest", "Accidental", "Raw Events", "No such tab"):
     nb.add(tk.Frame(nb), text=name)
 tips = gui.NotebookTabTips(nb, delay=10)
 root.update()
-x0 = nb.bbox(0)[0] + 5 if hasattr(nb, "bbox") and nb.bbox(0) else 8
-if tips._index_at(x0, 8) != 0: print("tab 0 expected under the pointer, got %r" % (tips._index_at(x0, 8),)); sys.exit(1)
-if tips._index_at(5, 55) is not None: print("the empty area must not be a tab"); sys.exit(1)
+tab0 = None   # the tabs are centred on a Mac and start at the left on Linux and Windows: look for a point that is on tab 0
+for yy in range(0, 40, 3):
+    for xx in range(0, nb.winfo_width(), 3):
+        if tips._index_at(xx, yy) == 0:
+            tab0 = (xx, yy)
+            break
+    if tab0:
+        break
+if tab0 is None: print("no point on tab 0 found"); sys.exit(1)
+if tips._index_at(5, nb.winfo_height() - 3) is not None: print("the empty area must not be a tab"); sys.exit(1)
 if "length" not in tips.text_for(0).lower(): print("Note/Rest line: %r" % tips.text_for(0)); sys.exit(1)
 if "event" not in tips.text_for(2).lower(): print("Raw Events line: %r" % tips.text_for(2)); sys.exit(1)
 if tips.text_for(3) != "": print("a tab without a line shows nothing"); sys.exit(1)
