@@ -604,6 +604,9 @@ class TkPopupMenu(tk.Toplevel):
         self._submenu_open = None
         self._posted = False
         self._row_widgets = []  # v22ze-56.1 — see _build_rows below
+        self._rowinfo = []   # v22ze-374: one entry per visible row (not separators), for the keyboard
+        self._sel = None     # v22ze-374: index in _rowinfo of the lit row, or None
+        self._bar = None     # v22ze-374: the menu bar this menu hangs from (set by TkMenuBar.add_cascade)
         self.withdraw()
         self.resizable(False, False)
         self.configure(bg=self._BG, bd=1, relief="solid")
@@ -645,6 +648,8 @@ class TkPopupMenu(tk.Toplevel):
             w.destroy()
         self._row_widgets = []
         self._tips = []   # v22ze-372
+        self._rowinfo = []   # v22ze-374
+        self._sel = None
         for kind, label, payload, accel, tooltip in self._items:
             if kind == "separator":
                 sep = tk.Frame(self, height=1, bg=self._SEP)
@@ -693,21 +698,27 @@ class TkPopupMenu(tk.Toplevel):
                 arrow.pack(side="right")
                 widgets.append(arrow)
 
-            def _hover_on(e, ws=widgets):
-                for w in ws:
-                    w.configure(bg=self._HOVER)
+            _idx = len(self._rowinfo)   # v22ze-374: the mouse and the keys share one lit row
 
-            def _hover_off(e, ws=widgets):
-                for w in ws:
-                    w.configure(bg=self._BG)
+            def _hover_on(e, i=_idx):
+                self._set_sel(i)
+
+            def _hover_off(e, i=_idx):
+                if self._sel == i:
+                    self._set_sel(None)
 
             for w in widgets:
                 w.bind("<Enter>", _hover_on)
                 w.bind("<Leave>", _hover_off)
             _tipt = tooltip or _MENU_ITEM_HELP.get(text_lbl.strip())   # v22ze-372
+            _rowtip = None
             if _tipt:
                 for _w in widgets:
-                    self._tips.append(ToolTip(_w, _tipt, delay=700, side="right"))
+                    _t = ToolTip(_w, _tipt, delay=700, side="right")
+                    self._tips.append(_t)
+                    if _w is lab:
+                        _rowtip = _t
+            self._rowinfo.append({"kind": kind, "widgets": widgets, "row": row, "payload": payload, "tip": _rowtip})   # v22ze-374
 
             if kind == "command":
                 cmd = payload
@@ -749,13 +760,147 @@ class TkPopupMenu(tk.Toplevel):
             m.unpost()
             m = nxt
 
-    def _open_submenu(self, submenu, row):
+    def _open_submenu(self, submenu, row, by_key=False):
         if self._submenu_open is not None and self._submenu_open is not submenu:
             self._submenu_open.unpost()
         x = self.winfo_rootx() + self.winfo_width()
         y = row.winfo_rooty()
         self._submenu_open = submenu
         submenu.popup(x, y, _is_submenu=True)
+        if by_key and submenu._rowinfo:   # v22ze-374: opened from the keyboard, so the first item is lit
+            submenu._set_sel(0, show_tip=True)
+
+    # ── v22ze-374: using the menu from the keyboard ─────────────────────
+    # The logic is in plain methods (key_move, key_activate, ...) so it can be tested without sending key events.
+    def _set_sel(self, i, show_tip=False):
+        """Light row i (None = none).  The one place that changes which row is lit, for mouse and keys alike."""
+        old = self._sel
+        if old is not None and old != i and 0 <= old < len(self._rowinfo):
+            for w in self._rowinfo[old]["widgets"]:
+                try:
+                    w.configure(bg=self._BG)
+                except Exception:
+                    pass
+        self._sel = i
+        for t in getattr(self, "_tips", []):
+            t._hide()
+        if i is None or not (0 <= i < len(self._rowinfo)):
+            return
+        for w in self._rowinfo[i]["widgets"]:
+            w.configure(bg=self._HOVER)
+        if show_tip:
+            t = self._rowinfo[i]["tip"]
+            if t is not None:
+                t._show()
+
+    def key_move(self, delta):
+        n = len(self._rowinfo)
+        if n == 0:
+            return None
+        if self._sel is None:
+            i = 0 if delta > 0 else n - 1
+        else:
+            i = (self._sel + delta) % n
+        self._set_sel(i, show_tip=True)
+        return i
+
+    def key_home(self):
+        if self._rowinfo:
+            self._set_sel(0, show_tip=True)
+
+    def key_end(self):
+        if self._rowinfo:
+            self._set_sel(len(self._rowinfo) - 1, show_tip=True)
+
+    def key_activate(self):
+        """Enter / Space: run the lit item, or open its submenu.  False if no row is lit."""
+        if self._sel is None or not (0 <= self._sel < len(self._rowinfo)):
+            return False
+        info = self._rowinfo[self._sel]
+        kind, payload = info["kind"], info["payload"]
+        if kind == "command":
+            self._run(payload)
+        elif kind == "radio":
+            value, variable, command = payload
+            self._run_radio(value, variable, command)
+        elif kind == "cascade":
+            self._open_submenu(payload, info["row"], by_key=True)
+        return True
+
+    def key_right(self):
+        """'submenu' if a submenu was opened; otherwise 'next' (the bar should move to the next menu)."""
+        if self._sel is not None and self._rowinfo[self._sel]["kind"] == "cascade":
+            self.key_activate()
+            return "submenu"
+        return "next"
+
+    def key_left(self):
+        """'closed' if this was a submenu (it is closed and the menu above takes the keys); 'prev' for a top menu."""
+        parent = self._parent_menu
+        if parent is None:
+            return "prev"
+        self.unpost()
+        parent._submenu_open = None
+        try:
+            parent.focus_force()
+        except Exception:
+            pass
+        return "closed"
+
+    def key_escape(self):
+        """'closed' for a submenu, 'top' when a top menu was closed."""
+        if self._parent_menu is not None:
+            return self.key_left()
+        self._close_chain()
+        return "top"
+
+    def _bar_of(self):
+        m = self
+        while m._parent_menu is not None:
+            m = m._parent_menu
+        return m._bar
+
+    def _bind_keys(self):
+        def _w(fn):
+            def _h(e=None):
+                fn()
+                return "break"
+            return _h
+        self.bind("<Up>", _w(lambda: self.key_move(-1)))
+        self.bind("<Down>", _w(lambda: self.key_move(1)))
+        self.bind("<Home>", _w(self.key_home))
+        self.bind("<End>", _w(self.key_end))
+        for seq in ("<Return>", "<KP_Enter>", "<space>"):
+            self.bind(seq, _w(self.key_activate))
+        self.bind("<Right>", _w(self._ev_right))
+        self.bind("<Left>", _w(self._ev_left))
+        self.bind("<Escape>", _w(self._ev_escape))
+        self.bind("<F10>", _w(self._ev_f10))
+
+    def _ev_right(self):
+        if self.key_right() == "next":
+            bar = self._bar_of()
+            if bar is not None:
+                bar.key_menu_step(1)
+
+    def _ev_left(self):
+        if self.key_left() == "prev":
+            bar = self._bar_of()
+            if bar is not None:
+                bar.key_menu_step(-1)
+
+    def _ev_escape(self):
+        if self.key_escape() == "top":
+            bar = self._bar_of()
+            if bar is not None:
+                bar.key_menu_closed()
+
+    def _ev_f10(self):
+        bar = self._bar_of()
+        if bar is not None:
+            bar.leave_bar()
+        else:
+            self._close_chain()
 
     # ── posting / dismissing ────────────────────────────────────────────
     def popup(self, x, y, _is_submenu=False):
@@ -821,7 +966,7 @@ class TkPopupMenu(tk.Toplevel):
             if self._map_seen:
                 return
             self._map_seen = True
-            self.bind("<Escape>", lambda e: self._close_chain())
+            self._bind_keys()   # v22ze-374: Escape and the arrow keys
             self.bind("<Button-1>", self._on_click)
             self.focus_force()
             if not _is_submenu:
@@ -898,6 +1043,12 @@ _MENU_BAR_HELP = {   # v22ze-371: one line for each menu name across the top; sh
 }
 
 
+_MENU_MNEMONICS = {   # v22ze-374: Alt + this letter opens the menu (Windows and Linux); the letter is underlined in the name
+    "File": "f", "Edit": "e", "Tracks": "t", "Fix File": "x", "Playing": "p",
+    "Score": "s", "View": "v", "Setup": "u", "Help": "h",
+}
+
+
 class TkMenuBar(tk.Frame):
     """Replacement for the native root.config(menu=...) menu bar, built
     from ordinary Tk widgets so its dropdowns are TkPopupMenu instances
@@ -919,6 +1070,11 @@ class TkMenuBar(tk.Frame):
     def __init__(self, master, **kw):
         super().__init__(master, bg=self._BG, **kw)
         self._open_menu = None
+        self._items = []          # v22ze-374: (menu, name label, name), left to right
+        self._kb = None           # index of the lit name while the bar is used from the keyboard, else None
+        self._saved_focus = None  # where the keyboard focus was before the bar took it
+        self._alt_down = False
+        self._keys_bound = False
 
     def add_cascade(self, label="", menu=None, **kw):
         menu._parent_menu = None
@@ -932,20 +1088,28 @@ class TkMenuBar(tk.Frame):
             font=("TkDefaultFont", 10),
         )
         lbl.pack(side="left")
+        menu._bar = self   # v22ze-374
+        _ch = _MENU_MNEMONICS.get(label)
+        if _ch and sys.platform != "darwin" and _ch in label.lower():
+            lbl.configure(underline=label.lower().index(_ch))
+        self._items.append((menu, lbl, label))
         if _MENU_BAR_HELP.get(label):   # v22ze-371
             lbl._tip = ToolTip(lbl, _MENU_BAR_HELP[label])
-        lbl.bind("<Enter>", lambda e: lbl.configure(bg=self._HOVER))
-        lbl.bind(
-            "<Leave>",
-            lambda e: lbl.configure(bg=self._HOVER if self._open_menu is menu else self._BG),
-        )
+        lbl.bind("<Enter>", lambda e: self._mouse_enter(lbl))
+        lbl.bind("<Leave>", lambda e: self._paint())
         lbl.bind("<ButtonRelease-1>", lambda e: self._toggle(menu, lbl))
+        if not self._keys_bound:
+            self._bind_keys()
 
     def _toggle(self, menu, lbl):
+        if self._kb is not None:
+            self._kb = self._index_of(menu)
         if self._open_menu is menu:
             menu.unpost()
             self._open_menu = None
-            lbl.configure(bg=self._BG)
+            if self._kb is not None:
+                self.leave_bar()
+            self._paint()
             return
         if self._open_menu is not None:
             self._open_menu.unpost()
@@ -960,13 +1124,225 @@ class TkMenuBar(tk.Frame):
         # Escape, or the v22ze-55 FocusOut safety net).
         def _watch_close():
             if not menu._posted:
-                lbl.configure(bg=self._BG)
                 if self._open_menu is menu:
                     self._open_menu = None
+                    if self._kb is not None:   # v22ze-374: a command ran or the menu was dismissed: the keyboard visit is over
+                        self.leave_bar()
+                self._paint()
             else:
                 self.after(150, _watch_close)
 
         self.after(150, _watch_close)
+
+    # ── v22ze-374: using the menu bar from the keyboard ─────────────────
+    def _index_of(self, menu):
+        for i, it in enumerate(self._items):
+            if it[0] is menu:
+                return i
+        return None
+
+    def _paint(self):
+        """One lit name: the open menu's, or the one the keys are on."""
+        for i, (m, l, _n) in enumerate(self._items):
+            try:
+                l.configure(bg=self._HOVER if (m is self._open_menu or i == self._kb) else self._BG)
+            except Exception:
+                pass
+
+    def _mouse_enter(self, lbl):
+        if self._kb is not None and self._items[self._kb][1] is not lbl:
+            self._kb = None
+            self._paint()
+        lbl.configure(bg=self._HOVER)
+
+    def _hide_bar_tips(self):
+        for _m, l, _n in self._items:
+            t = getattr(l, "_tip", None)
+            if t is not None:
+                t._hide()
+
+    def _set_kb(self, i, show_tip=True):
+        self._kb = i
+        self._paint()
+        self._hide_bar_tips()
+        if i is not None and show_tip and self._open_menu is None:
+            t = getattr(self._items[i][1], "_tip", None)
+            if t is not None:
+                t._show()
+
+    def enter_bar(self, index=0):
+        """Move the keys to the menu names (F10, or a tap on Alt).  Remembers where the focus was."""
+        if not self._items:
+            return False
+        if self._kb is None and self._open_menu is None:
+            try:
+                self._saved_focus = self.winfo_toplevel().focus_get()
+            except Exception:
+                self._saved_focus = None
+        self._set_kb(index)
+        try:
+            self.focus_set()
+        except Exception:
+            pass
+        return True
+
+    def leave_bar(self, restore=True):
+        if self._open_menu is not None:
+            try:
+                self._open_menu.unpost()
+            except Exception:
+                pass
+            self._open_menu = None
+        self._kb = None
+        self._paint()
+        self._hide_bar_tips()
+        f, self._saved_focus = self._saved_focus, None
+        if restore:
+            self._restore_focus(f)
+
+    def _restore_focus(self, f):
+        top = self.winfo_toplevel()
+        try:
+            cur = top.focus_get()
+        except Exception:
+            cur = None
+        try:
+            if cur is not None and cur is not self and cur.winfo_toplevel() is not top:
+                return   # a window the command opened has the focus: leave it there
+            if f is not None and f.winfo_exists():
+                f.focus_set()
+            else:
+                top.focus_set()
+        except Exception:
+            pass
+
+    def _open_at(self, i, select_first=True):
+        menu, lbl, _n = self._items[i]
+        self._hide_bar_tips()
+        if self._open_menu is not None and self._open_menu is not menu:
+            self._open_menu.unpost()
+            self._open_menu = None
+        if self._open_menu is not menu:
+            self._toggle(menu, lbl)
+        self._kb = i
+        self._paint()
+        if select_first and menu._rowinfo:
+            menu._set_sel(0, show_tip=True)
+
+    def key_menu_step(self, delta):
+        """Left / Right: the next or previous menu name; if a menu is open, that menu opens."""
+        n = len(self._items)
+        if not n:
+            return
+        cur = self._kb
+        if cur is None and self._open_menu is not None:
+            cur = self._index_of(self._open_menu)
+        if cur is None:
+            cur = 0
+        i = (cur + delta) % n
+        if self._open_menu is not None:
+            self._open_at(i)
+        else:
+            self._set_kb(i)
+
+    def key_menu_closed(self):
+        """Escape in a top menu: the menu is closed, the keys stay on its name."""
+        i = self._index_of(self._open_menu) if self._open_menu is not None else self._kb
+        if self._open_menu is not None:
+            self._open_menu.unpost()
+        self._open_menu = None
+        self._set_kb(i if i is not None else 0, show_tip=False)
+        try:
+            self.winfo_toplevel().focus_force()
+            self.focus_set()
+        except Exception:
+            pass
+
+    def _mnemonic(self, ch):
+        ch = (ch or "").lower()
+        for i, (_m, _l, name) in enumerate(self._items):
+            if _MENU_MNEMONICS.get(name) == ch:
+                if self._kb is None and self._open_menu is None:
+                    try:
+                        self._saved_focus = self.winfo_toplevel().focus_get()
+                    except Exception:
+                        self._saved_focus = None
+                self._open_at(i)
+                return True
+        return False
+
+    def _f10(self):
+        if self._kb is not None or self._open_menu is not None:
+            self.leave_bar()
+        else:
+            self.enter_bar(0)
+
+    def _bind_keys(self):
+        self._keys_bound = True
+        top = self.winfo_toplevel()
+
+        def _brk(fn):
+            def _h(e=None):
+                fn()
+                return "break"
+            return _h
+
+        top.bind("<F10>", _brk(self._f10), add="+")
+        if sys.platform != "darwin":   # on a Mac Option+letter types characters, so only F10 is used there
+            def _alt_press(e):
+                self._alt_down = True
+
+            def _any_key(e):
+                self._alt_down = False
+
+            def _alt_release(e):
+                if self._alt_down:
+                    self._alt_down = False
+                    self._f10()
+
+            for k in ("Alt_L", "Alt_R"):
+                top.bind("<KeyPress-%s>" % k, _alt_press, add="+")
+                top.bind("<KeyRelease-%s>" % k, _alt_release, add="+")
+            top.bind("<KeyPress>", _any_key, add="+")
+            top.bind("<FocusOut>", _any_key, add="+")
+            for ch in set(_MENU_MNEMONICS.values()):
+                for c in (ch, ch.upper()):
+                    top.bind("<Alt-%s>" % c, lambda e, c=ch: (self._set_alt_off(), self._mnemonic(c), "break")[2], add="+")
+        # keys while the bar itself has the focus
+        self.bind("<Left>", _brk(lambda: self.key_menu_step(-1)))
+        self.bind("<Right>", _brk(lambda: self.key_menu_step(1)))
+        for seq in ("<Down>", "<Return>", "<KP_Enter>", "<space>"):
+            self.bind(seq, _brk(lambda: self._kb is not None and self._open_at(self._kb)))
+        self.bind("<Up>", _brk(self._key_up))
+        self.bind("<Escape>", _brk(self.leave_bar))
+        self.bind("<F10>", _brk(self.leave_bar))
+
+        def _char(e):
+            if e.char and self._mnemonic(e.char):
+                return "break"
+
+        self.bind("<KeyPress>", _char)
+        self.bind("<FocusOut>", lambda e: self.after(150, self._check_focus))
+
+    def _set_alt_off(self):
+        self._alt_down = False
+
+    def _key_up(self):
+        if self._kb is not None:
+            self._open_at(self._kb, select_first=False)
+            menu = self._items[self._kb][0]
+            menu.key_move(-1)
+
+    def _check_focus(self):
+        """The focus went somewhere else while the bar was waiting for a key: the visit is over."""
+        if self._kb is None or self._open_menu is not None:
+            return
+        try:
+            if self.focus_get() is self:
+                return
+        except Exception:
+            pass
+        self.leave_bar(restore=False)
 
 
 _LY_VERSION_CACHE = []

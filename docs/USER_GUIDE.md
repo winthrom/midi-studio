@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v373
+subtitle: For MIDI Studio 0.4.3-dev v374
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -145,6 +145,19 @@ That is all you need to listen. Everything else in this guide is optional.
 ## The menus
 
 Rest the pointer on a menu name across the top (**File**, **Edit**, **Tracks**, **Fix File**, **Playing**, **Score**, **View**, **Setup**, **Help**) for a moment and a small box says what is in that menu. Do the same on an item inside a menu and the box appears beside the menu, saying what that item does.
+
+**Using the keyboard.** Every menu can be used without the mouse. The mouse works exactly as before and you can mix the two; there is nothing to switch on.
+
+| Keys | What happens |
+| --- | --- |
+| **F10** (on Windows and Linux a tap on **Alt** does the same) | Move to the menu names across the top. Press it again, or **Esc**, to go back to where you were. On a Mac use **F10** (on some Macs hold **fn** as well). |
+| **Alt** + the underlined letter (Windows and Linux) | Open a menu: **Alt+F** File, **Alt+E** Edit, **Alt+T** Tracks, **Alt+X** Fix File, **Alt+P** Playing, **Alt+S** Score, **Alt+V** View, **Alt+U** Setup, **Alt+H** Help. |
+| **←** **→** | On the menu names: move along them. In an open menu: **→** opens a submenu (or moves to the next menu), **←** closes a submenu (or moves to the previous menu). |
+| **↓** **↑**, **Home**, **End** | Move down or up the items of an open menu, or jump to the first or last. **↓** on a menu name opens the menu. |
+| **Enter** or **Space** | Run the lit item, or open its submenu. |
+| **Esc** | Close one level: a submenu, then the menu, then leave the menu names. |
+
+The item you reach by key shows its one-line help beside the menu, the same line the pointer shows.
 
 Most windows that ask you to choose something have a **Help** button (or press **F1**). It opens this guide at the section for that window, in your web browser. The window then tells you where it opened, because the browser can open behind MIDI Studio.
 

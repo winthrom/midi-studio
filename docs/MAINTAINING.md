@@ -860,3 +860,11 @@ Items of the same label in other pop-up menus get the same line.  Not covered on
 
 `tests/test_tab_tips_370.py` looked for tab 0 at the left edge of the notebook; on a Mac the tabs are centred, so macOS 3.9 and 3.11 found no tab there.  It now searches the tab row for a
 point that is on tab 0.  A loose size check in `tests/test_menu_item_tips_372.py` was tidied at the same time.  No change to the program.
+
+### Using the menus from the keyboard (v22ze-374, 2026-12-17)
+
+`TkPopupMenu` keeps `_rowinfo` (one dict per visible row) and `_sel` (the lit row); `_set_sel` is the only place that lights a row, so the mouse hover and the keys cannot leave two rows lit.  The key logic is in plain methods
+(`key_move`, `key_home`, `key_end`, `key_activate`, `key_right`, `key_left`, `key_escape`) that the tests call directly; `_bind_keys` only connects the keys to them.  `TkMenuBar` keeps `_items` (menu, label, name) and `_kb` (the name the
+keys are on): `enter_bar`, `leave_bar`, `key_menu_step`, `key_menu_closed`, `_mnemonic`.  `_MENU_MNEMONICS` (above `TkMenuBar`) holds the Alt letters; they must be unique and each must occur in its name.  F10 works everywhere; Alt-tap and
+Alt+letter are bound only off macOS, where Option+letter types characters.  The bar remembers the focus when it is entered and gives it back when the visit ends, unless a window the command opened has the focus.  Real key events are
+not used in the tests (unreliable on the Mac and Windows runners), apart from one Linux-only check of F10.  If a window manager sends the menu a FocusOut that closes it early, look at `_on_map` (focus_force) and the bar's `_check_focus` first.
