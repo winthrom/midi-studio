@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v374
+subtitle: For MIDI Studio 0.4.3-dev v375
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -159,6 +159,8 @@ Rest the pointer on a menu name across the top (**File**, **Edit**, **Tracks**, 
 
 The item you reach by key shows its one-line help beside the menu, the same line the pointer shows.
 
+**Speech.** The program can say what you are doing, through a voice already on your computer (eSpeak NG on Linux when it is installed, otherwise the system's own voice; nothing is sent over the internet). It is off every time the program starts. Press **Alt+A** (on a Mac **Ctrl+Shift+A**, which works on every system) to turn it on or off; it says "Speech on" or "Speech off". With speech on, the program says the menu name when you press **F10** or open a menu; each item as you reach it with the arrow keys (with its shortcut key, and "submenu" or "selected" where that applies); when a piece is opened, saved, played or stopped; when you undo or redo; and it reads message boxes aloud. **Alt+Right arrow** reads the one-line help of the menu name or item you are on. Choose **Setup ▸ Speech…** to set the speed, the pause between words, pitch, volume, engine and voice, to hear them with **Test**, and to make speech start on with the program (or start it once with `python3 main.py --speech`). If no speech engine is found, the program says how to install one, for example `sudo pacman -S espeak-ng` on EndeavourOS or `sudo apt install espeak-ng` on Kubuntu. Not every window can be used by keyboard and ear alone yet; this is being added step by step.
+
 Most windows that ask you to choose something have a **Help** button (or press **F1**). It opens this guide at the section for that window, in your web browser. The window then tells you where it opened, because the browser can open behind MIDI Studio.
 
 **File**
@@ -218,6 +220,7 @@ Most windows that ask you to choose something have a **Help** button (or press *
 **Setup**
 
 - **MIDI I/O Info**: shows (I/O means Input/Output) what the program found for sound output and for a connected keyboard.
+- **Speech…**: turn speech on or off, and set the voice, speed, pitch and volume (see **Speech** above).
 - **MIDI Output Device…**: choose which "synthesizer" makes the sound, and its volume (section 10). If TiMidity is installed on your computer but not running, the list also offers **TiMidity (start it now)**; choose it and the program starts TiMidity and switches to it.
 
 **Help**

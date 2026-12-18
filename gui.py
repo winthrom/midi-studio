@@ -16,6 +16,33 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+import speech   # v22ze-375: the program can speak (see speech.py)
+
+_SPEAKER = speech.Speaker()   # settings are loaded when the main window starts
+
+
+def _say(text, interrupt=True):
+    """Say something if speech is on.  Never raises."""
+    try:
+        return _SPEAKER.speak(text, interrupt)
+    except Exception:
+        return False
+
+
+def _wrap_message_boxes():
+    """v22ze-375: every message box and question is read aloud (when speech is on) before it is shown."""
+    for _n in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel", "askyesnocancel", "askretrycancel", "askquestion"):
+        _f = getattr(messagebox, _n, None)
+        if _f is None or getattr(_f, "_speaks", False):
+            continue
+
+        def _w(title=None, message=None, *a, _f=_f, **k):
+            _say(". ".join(x for x in (str(title or ""), str(message or "")) if x))
+            return _f(title, message, *a, **k)
+
+        _w._speaks = True
+        setattr(messagebox, _n, _w)
+
 _APP_ROOT = [None]  # the main window, set when the app starts
 _orig_toplevel_init = tk.Toplevel.__init__ if isinstance(tk.Toplevel, type) else None
 
@@ -389,6 +416,7 @@ def _wrap_messagebox(name):
 for _mbn in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel",
              "askyesnocancel", "askretrycancel", "askquestion"):
     _wrap_messagebox(_mbn)
+_wrap_message_boxes()   # v22ze-375: outermost, so what is said is what the person is shown
 
 
 # ── v22ze-210: tester log (local only; nothing is ever sent) ──
@@ -551,6 +579,7 @@ _MENU_ITEM_HELP = {   # v22ze-372: one line for each item in the drop-down menus
     "Other speed… (Score Settings)": "Type any listening speed in Score Settings.",
     "MIDI I/O Info": "Show what the program found for sound output and for a connected keyboard.",
     "MIDI Output Device…": "Choose which synthesizer makes the sound, and its volume.",
+    "Speech…": "Turn speech on or off (Alt+A), and set the voice, speed, pitch and volume. The program then says what you are doing.",
     "Quantization": "Choose the grid size for the score.",
     "Grace Cleanup": "Whether to delete extremely short notes. It starts Off, because it deletes notes.",
     "User Guide (PDF)": "Open the User Guide.",
@@ -718,7 +747,9 @@ class TkPopupMenu(tk.Toplevel):
                     self._tips.append(_t)
                     if _w is lab:
                         _rowtip = _t
-            self._rowinfo.append({"kind": kind, "widgets": widgets, "row": row, "payload": payload, "tip": _rowtip})   # v22ze-374
+            self._rowinfo.append({"kind": kind, "widgets": widgets, "row": row, "payload": payload, "tip": _rowtip,   # v22ze-374
+                                  "label": text_lbl, "accel": accel_txt, "help": _tipt or "",   # v22ze-375: for speech
+                                  "checked": bool(kind == "radio" and payload[1].get() == payload[0])})
 
             if kind == "command":
                 cmd = payload
@@ -772,8 +803,17 @@ class TkPopupMenu(tk.Toplevel):
 
     # ── v22ze-374: using the menu from the keyboard ─────────────────────
     # The logic is in plain methods (key_move, key_activate, ...) so it can be tested without sending key events.
-    def _set_sel(self, i, show_tip=False):
-        """Light row i (None = none).  The one place that changes which row is lit, for mouse and keys alike."""
+    def _announce_row(self, i):   # v22ze-375
+        if i is None or not (0 <= i < len(self._rowinfo)):
+            return
+        inf = self._rowinfo[i]
+        _say(speech.item_text(inf["kind"], inf["label"], inf["accel"], inf["checked"]))
+
+    def _set_sel(self, i, show_tip=False, announce=None):
+        """Light row i (None = none).  The one place that changes which row is lit, for mouse and keys alike.
+        When the keys moved it (show_tip) the item is also said aloud, if speech is on."""
+        if announce is None:
+            announce = show_tip
         old = self._sel
         if old is not None and old != i and 0 <= old < len(self._rowinfo):
             for w in self._rowinfo[old]["widgets"]:
@@ -788,6 +828,8 @@ class TkPopupMenu(tk.Toplevel):
             return
         for w in self._rowinfo[i]["widgets"]:
             w.configure(bg=self._HOVER)
+        if announce:
+            self._announce_row(i)
         if show_tip:
             t = self._rowinfo[i]["tip"]
             if t is not None:
@@ -845,6 +887,7 @@ class TkPopupMenu(tk.Toplevel):
             parent.focus_force()
         except Exception:
             pass
+        parent._announce_row(parent._sel)
         return "closed"
 
     def key_escape(self):
@@ -876,6 +919,12 @@ class TkPopupMenu(tk.Toplevel):
         self.bind("<Left>", _w(self._ev_left))
         self.bind("<Escape>", _w(self._ev_escape))
         self.bind("<F10>", _w(self._ev_f10))
+        self.bind("<Alt-Right>", _w(self.key_read_help))   # v22ze-375
+
+    def key_read_help(self):
+        """Alt+Right: say the one-line help of the lit item."""
+        if self._sel is not None and 0 <= self._sel < len(self._rowinfo):
+            _say(self._rowinfo[self._sel]["help"] or "No help for this item.")
 
     def _ev_right(self):
         if self.key_right() == "next":
@@ -1038,7 +1087,7 @@ _MENU_BAR_HELP = {   # v22ze-371: one line for each menu name across the top; sh
     "Playing": "Make a piece easier to play: hand over hand, octave lines, fingering numbers, suggested marks and soft notes.",
     "Score": "How the score is drawn: settings, key signature, tempo marks, quantization and grace-note cleanup.",
     "View": "Choose how to look at the music (score, piano roll, list, mixer), the lyrics, and the listening speed.",
-    "Setup": "Check the MIDI connections and choose the MIDI output device.",
+    "Setup": "Check the MIDI connections, choose the MIDI output device, and set up speech.",
     "Help": "Open the User Guide, find a feature, send a problem report, and manage the update check and the tester log.",
 }
 
@@ -1161,10 +1210,14 @@ class TkMenuBar(tk.Frame):
             if t is not None:
                 t._hide()
 
-    def _set_kb(self, i, show_tip=True):
+    def _set_kb(self, i, show_tip=True, announce=None):
+        if announce is None:
+            announce = show_tip
         self._kb = i
         self._paint()
         self._hide_bar_tips()
+        if i is not None and announce:
+            _say(self._items[i][2] + " menu")   # v22ze-375
         if i is not None and show_tip and self._open_menu is None:
             t = getattr(self._items[i][1], "_tip", None)
             if t is not None:
@@ -1226,8 +1279,12 @@ class TkMenuBar(tk.Frame):
             self._toggle(menu, lbl)
         self._kb = i
         self._paint()
+        _first = ""
         if select_first and menu._rowinfo:
-            menu._set_sel(0, show_tip=True)
+            menu._set_sel(0, show_tip=True, announce=False)
+            _i0 = menu._rowinfo[0]
+            _first = ". " + speech.item_text(_i0["kind"], _i0["label"], _i0["accel"], _i0["checked"])
+        _say(self._items[i][2] + " menu" + _first)   # v22ze-375
 
     def key_menu_step(self, delta):
         """Left / Right: the next or previous menu name; if a menu is open, that menu opens."""
@@ -1251,7 +1308,7 @@ class TkMenuBar(tk.Frame):
         if self._open_menu is not None:
             self._open_menu.unpost()
         self._open_menu = None
-        self._set_kb(i if i is not None else 0, show_tip=False)
+        self._set_kb(i if i is not None else 0, show_tip=False, announce=True)
         try:
             self.winfo_toplevel().focus_force()
             self.focus_set()
@@ -1316,6 +1373,7 @@ class TkMenuBar(tk.Frame):
         self.bind("<Up>", _brk(self._key_up))
         self.bind("<Escape>", _brk(self.leave_bar))
         self.bind("<F10>", _brk(self.leave_bar))
+        self.bind("<Alt-Right>", _brk(self._read_help))   # v22ze-375
 
         def _char(e):
             if e.char and self._mnemonic(e.char):
@@ -1326,6 +1384,11 @@ class TkMenuBar(tk.Frame):
 
     def _set_alt_off(self):
         self._alt_down = False
+
+    def _read_help(self):
+        """Alt+Right on a menu name: say the one-line help of that menu."""
+        if self._kb is not None and 0 <= self._kb < len(self._items):
+            _say(_MENU_BAR_HELP.get(self._items[self._kb][2], "No help for this menu."))
 
     def _key_up(self):
         if self._kb is not None:
@@ -21026,9 +21089,14 @@ class MidisoftStudio:
         root.bind("<Control-r>", lambda e: self._rationalize_score())
         root.bind("<Control-z>", lambda e: self._undo())
         root.bind("<Control-y>", lambda e: self._redo())
+        # v22ze-375: speech on / off, from any window of the program (bind_all)
+        for _seq in (("<Alt-a>", "<Alt-A>") if sys.platform != "darwin" else ()) + ("<Control-Shift-A>", "<Control-Shift-a>"):
+            root.bind_all(_seq, lambda e: (self._toggle_speech(), "break")[1])
         self._shutting_down = False
         self._tick_job = None
-        if len(sys.argv)>1 and os.path.isfile(sys.argv[1]): self._load_file(sys.argv[1])
+        self._speech_init()   # v22ze-375
+        _args = [a for a in sys.argv[1:] if not a.startswith("--")]
+        if _args and os.path.isfile(_args[0]): self._load_file(_args[0])
         self._tick_loop()
         self._start_midi_monitor()
         _maybe_show_no_synth_dialog(self.root)
@@ -21299,6 +21367,7 @@ class MidisoftStudio:
         sm=TkPopupMenu(mb,tearoff=0); mb.add_cascade(label="Setup",menu=sm)
         sm.add_command(label="MIDI I/O Info",command=self._midi_info)
         sm.add_command(label="MIDI Output Device…",command=self._choose_midi_output)
+        sm.add_command(label="Speech…",command=self._speech_dialog)   # v22ze-375
         hm=TkPopupMenu(mb,tearoff=0); mb.add_cascade(label="Help",menu=hm)
 
         if not hasattr(self, "quantize_division"):
@@ -21539,6 +21608,13 @@ class MidisoftStudio:
         self._update_status()
 
     def _undo(self, *_):
+        """v22ze-375: says what happened; the work is in _undo_inner."""
+        had = bool(self._undo_stack)
+        r = MidisoftStudio._undo_inner(self, *_)   # by class, so a test's stand-in object works too
+        _say("Undone" if had else "Nothing to undo")
+        return r
+
+    def _undo_inner(self, *_):
         """Undo the most recent edit (quantize, rationalize, calibration, or manual edit)."""
         if not self._undo_stack:
             return
@@ -21632,6 +21708,13 @@ class MidisoftStudio:
             self._score_setup_dlg._refresh_undo_labels()
 
     def _redo(self, *_):
+        """v22ze-375: says what happened; the work is in _redo_inner."""
+        had = bool(self._redo_stack)
+        r = MidisoftStudio._redo_inner(self, *_)   # by class, so a test's stand-in object works too
+        _say("Redone" if had else "Nothing to redo")
+        return r
+
+    def _redo_inner(self, *_):
         """Redo the most recently undone edit."""
         if not self._redo_stack:
             return
@@ -24214,7 +24297,131 @@ class MidisoftStudio:
             mt=getattr(self.song,"midi_type","?"); n=len(self.song.tracks)
             self.root.title(f"{self.APP_NAME} — {os.path.basename(path)}  [Type {mt}, {n} tracks]")
             self.root.after(4000,self._update_title)
+            _say(self._opened_text(path))   # v22ze-375
         except Exception as e: messagebox.showerror("Error",str(e),parent=self.root)
+
+    # ── v22ze-375: speech ───────────────────────────────────────────────
+    def _opened_text(self, path):
+        s = self.song
+        try:
+            bars = int(round(s.total_ticks() / max(1, s.ticks_per_measure())))
+        except Exception:
+            bars = 0
+        n = len(s.tracks)
+        return ("Opened %s. %d track%s, %d measure%s, key %s, tempo %d."
+                % (os.path.basename(path), n, "" if n == 1 else "s", bars, "" if bars == 1 else "s",
+                   speech.key_name(getattr(s, "key_sig", "C")), int(round(float(getattr(s, "bpm", 120))))))
+
+    def _speech_key_name(self):
+        return "Control Shift A" if sys.platform == "darwin" else "Alt A"
+
+    def _speech_init(self):
+        st = midi_io._load_settings().get("speech")
+        _SPEAKER.s = speech.clean_settings(st)
+        _SPEAKER.s["on"] = False
+        if _SPEAKER.s["start_on"] or "--speech" in sys.argv:
+            if _SPEAKER.engines(refresh=True):
+                _SPEAKER.s["on"] = True
+                _say("MIDI Studio. Speech on.", interrupt=False)
+            else:
+                print("[speech] no speech engine found; speech stays off", file=sys.stderr)
+
+    def _speech_save(self):
+        d = midi_io._load_settings()
+        d["speech"] = {k: v for k, v in _SPEAKER.s.items() if k != "on"}
+        midi_io._save_settings(d)
+
+    def _toggle_speech(self):
+        try:
+            if _SPEAKER.s.get("on"):
+                _say("Speech off")
+                _SPEAKER.s["on"] = False
+            elif not _SPEAKER.engines(refresh=True):
+                messagebox.showinfo("Speech", speech.INSTALL_HELP, parent=self.root)
+            else:
+                _SPEAKER.s["on"] = True
+                _say("Speech on. %s turns it off. F10 opens the menus." % self._speech_key_name())
+        finally:
+            v = getattr(self, "_speech_on_var", None)
+            if v is not None:
+                try:
+                    v.set(1 if _SPEAKER.s["on"] else 0)
+                except Exception:
+                    pass
+
+    def _speech_dialog(self):
+        old = getattr(self, "_speech_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift(); old.focus_force(); return
+        except Exception:
+            pass
+        BG, FG, ACC = "#0d1117", "#f0f6fc", "#58a6ff"
+        dlg = tk.Toplevel(self.root); self._speech_win = dlg
+        dlg.title("Speech"); dlg.configure(bg=BG); dlg.resizable(False, False)
+        s = _SPEAKER.s
+        engines = _SPEAKER.engines(refresh=True)
+        tk.Label(dlg, text="Speech", bg=BG, fg=ACC, font=("TkDefaultFont", 11, "bold")).pack(padx=20, pady=(16, 2), anchor="w")
+        tk.Label(dlg, text="Uses a voice already on this computer. Nothing is sent over the internet.",
+                 bg=BG, fg="#8b949e", font=("TkDefaultFont", 8)).pack(padx=20, anchor="w")
+        on_var = tk.IntVar(value=1 if s["on"] else 0); self._speech_on_var = on_var
+        start_var = tk.IntVar(value=1 if s["start_on"] else 0)
+        cb = dict(bg=BG, fg=FG, selectcolor="#21262d", activebackground=BG, activeforeground=FG, anchor="w")
+        c1 = tk.Checkbutton(dlg, text="Speech on now (%s)" % self._speech_key_name(), variable=on_var,
+                            command=lambda: self._toggle_speech() if bool(on_var.get()) != bool(_SPEAKER.s["on"]) else None, **cb)
+        c1.pack(fill=tk.X, padx=20, pady=(10, 0))
+        tk.Checkbutton(dlg, text="Start with speech on", variable=start_var, **cb).pack(fill=tk.X, padx=20)
+        eng_lbl = tk.Label(dlg, text="", bg=BG, fg=FG, anchor="w"); eng_lbl.pack(fill=tk.X, padx=20, pady=(6, 2))
+        grid = tk.Frame(dlg, bg=BG); grid.pack(padx=20, pady=4, anchor="w")
+        vars_ = {}
+
+        def _row(r, label, key, lo, hi):
+            tk.Label(grid, text=label, bg=BG, fg=FG, anchor="w").grid(row=r, column=0, sticky="w", pady=2)
+            v = tk.StringVar(value=str(s[key])); vars_[key] = v
+            tk.Spinbox(grid, from_=lo, to=hi, textvariable=v, width=6).grid(row=r, column=1, padx=(10, 0), pady=2)
+
+        _row(0, "Speed (words a minute)", "speed", *speech.LIMITS["speed"])
+        _row(1, "Pause between words", "gap", *speech.LIMITS["gap"])
+        _row(2, "Pitch", "pitch", *speech.LIMITS["pitch"])
+        _row(3, "Volume", "volume", *speech.LIMITS["volume"])
+        tk.Label(grid, text="Engine", bg=BG, fg=FG, anchor="w").grid(row=4, column=0, sticky="w", pady=2)
+        eng_var = tk.StringVar(value=s["engine"])
+        ttk.Combobox(grid, textvariable=eng_var, values=["auto"] + [e[0] for e in engines], width=14).grid(row=4, column=1, padx=(10, 0), pady=2)
+        tk.Label(grid, text="Voice (eSpeak)", bg=BG, fg=FG, anchor="w").grid(row=5, column=0, sticky="w", pady=2)
+        voice_var = tk.StringVar(value=s["voice"])
+        cur = _SPEAKER.engine()
+        ttk.Combobox(grid, textvariable=voice_var, values=speech.list_voices(*cur) if cur else [], width=18).grid(row=5, column=1, padx=(10, 0), pady=2)
+
+        def _collect(save=False):
+            d = dict(_SPEAKER.s)
+            for k, v in vars_.items():
+                d[k] = v.get()
+            d["engine"] = eng_var.get(); d["voice"] = voice_var.get(); d["start_on"] = bool(start_var.get())
+            _SPEAKER.s = speech.clean_settings(d)
+            eng_lbl.configure(text="Engine in use: " + _SPEAKER.engine_label())
+            if save:
+                self._speech_save()
+
+        def _test():
+            _collect()
+            if not _SPEAKER.engines():
+                messagebox.showinfo("Speech", speech.INSTALL_HELP, parent=dlg); return
+            was = _SPEAKER.s["on"]; _SPEAKER.s["on"] = True
+            _say(speech.TEST_PHRASE)
+            _SPEAKER.s["on"] = was
+
+        def _close(*_):
+            _collect(save=True)
+            self._speech_on_var = None
+            dlg.destroy()
+
+        _collect()
+        bt = tk.Frame(dlg, bg=BG); bt.pack(pady=(8, 14))
+        tk.Button(bt, text="Test", command=_test).pack(side=tk.LEFT, padx=6)
+        tk.Button(bt, text="Close", command=_close).pack(side=tk.LEFT, padx=6)
+        dlg.bind("<Escape>", _close)
+        dlg.protocol("WM_DELETE_WINDOW", _close)
+        c1.focus_set()
 
     def _score_only_changes(self):   # v22ze-213
         """How many notes are longer in the score than their recorded sound."""
@@ -24241,6 +24448,7 @@ class MidisoftStudio:
                 default="no", parent=self.root))
         atomic_write(path, lambda _p: self.song.to_mid(_p, match))   # v22ze-322: a failed save keeps the old file
         self._update_title()
+        _say("Saved " + os.path.basename(path))   # v22ze-375
 
     def _save(self):
         if not self.song.filename:
@@ -26215,8 +26423,11 @@ class MidisoftStudio:
 
     # ── Transport ─────────────────────────────────────────────────────────────
     def _toggle_play(self):
-        if self.transport.is_playing(): self._stop()
-        else: self._play()
+        if self.transport.is_playing():
+            self._stop(); _say("Stopped")
+        else:
+            self._play()
+            if "Pause" in str(self.play_btn.cget("text")): _say("Playing")   # v22ze-375
 
     def _play(self):
         if not self.song.tracks:

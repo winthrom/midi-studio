@@ -868,3 +868,15 @@ point that is on tab 0.  A loose size check in `tests/test_menu_item_tips_372.py
 keys are on): `enter_bar`, `leave_bar`, `key_menu_step`, `key_menu_closed`, `_mnemonic`.  `_MENU_MNEMONICS` (above `TkMenuBar`) holds the Alt letters; they must be unique and each must occur in its name.  F10 works everywhere; Alt-tap and
 Alt+letter are bound only off macOS, where Option+letter types characters.  The bar remembers the focus when it is entered and gives it back when the visit ends, unless a window the command opened has the focus.  Real key events are
 not used in the tests (unreliable on the Mac and Windows runners), apart from one Linux-only check of F10.  If a window manager sends the menu a FocusOut that closes it early, look at `_on_map` (focus_force) and the bar's `_check_focus` first.
+
+### Speech: the announcement layer (v22ze-375, 2026-12-17)
+
+`speech.py` has no Tk.  It finds an engine (`find_engines`: espeak-ng, espeak, say on a Mac, Windows speech through PowerShell, spd-say, flite), builds the command (`build_command`; the text goes on standard input
+where the engine allows it, otherwise after `--`/`-t`, and `clean_text` removes control characters and a leading dash), and runs one queue on one daemon thread (`Speaker.speak`).  A newer announcement drops the
+older one (`interrupt=True`, the usual); `spd-say` is also sent `-C` because it hands the text to the server.  Settings are in `~/.midistudio_settings.json` under `"speech"` (`on` is never saved: speech is silent at
+every start unless `start_on` or `--speech`).  Defaults come from the maintainer's ears: British eSpeak voice `en-gb`, 140 words a minute, word gap 4.  **gui.py** only decides WHAT to say and calls `_say(text)`
+(a no-op when speech is off): the menu bar and popups (`TkMenuBar._set_kb`, `_open_at`; `TkPopupMenu._announce_row`, `key_read_help`, Alt+Right), `_wrap_message_boxes` (every `messagebox.show*`/`ask*` is read, which covers
+about 99 call sites at once), opened/saved/undo/redo/play/stop, and the toggle (`_toggle_speech`: Alt+A and Ctrl+Shift+A, both with `bind_all`; Alt+A is not bound on a Mac, where Option+A types a character).
+Setup > Speech… is `_speech_dialog`.  Tests use a fake engine (`tests/test_speech_375.py`); no test makes a sound.  **Later builds call `_say` too**: windows (Esc/Enter/focus), the main-window keys, tracks and note
+editing.  Not done yet, on purpose: track-selected announcements (they belong with the main-window keys), a Windows-only download of eSpeak NG (the release has `espeak-ng.msi`; reuse the LilyPond download code),
+singing (parked: see "Singing voice" above).  Add a module to `packaging/linux/stage_app.sh`, `lint.yml` and `build_windows.ps1` when it is added, as `speech` was here.

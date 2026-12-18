@@ -35,7 +35,7 @@ jobs:
 
     - name: Lint with flake8 (real errors; this step fails the run)
       run: |
-        flake8 gui.py midi_io.py audio_backend.py app_resources.py sys_platform.py theory.py main.py --count --select=E9,F63,F7,F82 --show-source --statistics
+        flake8 gui.py midi_io.py audio_backend.py app_resources.py sys_platform.py theory.py speech.py main.py --count --select=E9,F63,F7,F82 --show-source --statistics
 
     - name: Lint with pylint
       run: |

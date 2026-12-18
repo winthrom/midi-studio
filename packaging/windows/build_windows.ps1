@@ -5,7 +5,7 @@ $Work = Join-Path $Root "build\windows"
 $Dist = Join-Path $Root "dist\windows"
 Set-Location $Root
 
-foreach ($f in "main.py","gui.py","midi_io.py","audio_backend.py","app_resources.py") {
+foreach ($f in "main.py","gui.py","midi_io.py","audio_backend.py","app_resources.py","speech.py") {
     if (-not (Test-Path (Join-Path $Root $f))) { throw "Missing $f - run this from the repo." }
 }
 
