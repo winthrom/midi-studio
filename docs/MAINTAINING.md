@@ -880,3 +880,15 @@ about 99 call sites at once), opened/saved/undo/redo/play/stop, and the toggle (
 Setup > Speech… is `_speech_dialog`.  Tests use a fake engine (`tests/test_speech_375.py`); no test makes a sound.  **Later builds call `_say` too**: windows (Esc/Enter/focus), the main-window keys, tracks and note
 editing.  Not done yet, on purpose: track-selected announcements (they belong with the main-window keys), a Windows-only download of eSpeak NG (the release has `espeak-ng.msi`; reuse the LilyPond download code),
 singing (parked: see "Singing voice" above).  Add a module to `packaging/linux/stage_app.sh`, `lint.yml` and `build_windows.ps1` when it is added, as `speech` was here.
+
+### Speech in windows, hints, and the key-signature fix (v22ze-376, 2026-12-18)
+
+Every window already passes through `_toplevel_init_stay_on_top`; it now also binds `<Map>` (`_speech_window_mapped` -> `_speech_window_ready` after 200 ms), `<Destroy>` (`_speech_window_destroyed` -> "Back to ...", queued after
+whatever was just said) and `<Alt-Right>` (`_speech_read_hint`; the main window has its own binding because a window's `<Right>` seek would otherwise also fire).  `_speech_window_ready` always installs the Esc / Enter keys
+(`_dialog_keys`: only for a plain `tk.Toplevel`, only when the window has not bound the key itself, buttons found by their text in `_dialog_buttons`); only with speech on does it say "title window", the long labels
+(`speech.window_text`; a window with more than 14 labels is not read out), move the keyboard to `speech.first_control` if nothing in the window has it, and say that control (`_SPEECH_STATE["skip"]` stops the first FocusIn
+saying it twice).  `_on_focus_in` (bound with `bind_all`) says `speech.describe_widget(w)` for every later control; the name of a box comes from `speech.label_for` (the label to its left in the grid, or just before it when packed).
+Hints: `ToolTip.__init__` keeps its text as `widget._hint_text`; `_hint_for_widget` falls back to the help registry (`_help_widget_topic`, tab text).  Setting `hints_auto` (Setup > Speech...) adds the hint to every name
+spoken, menus included.  Floated panes and roll views are not read out in full (only plain dialogs are), and they keep their own focus.  **Key Signature**: `_set_key_signature(on_applied=...)` calls back when Apply is pressed
+(Score Settings used to refresh its key line straight away, before the person had chosen); Apply now also marks the song modified (it only set an attribute of the program window, so the title showed no `*` and closing did not
+ask about saving, though the key is written to the file).

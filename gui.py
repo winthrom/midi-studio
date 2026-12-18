@@ -68,6 +68,12 @@ def _toplevel_init_stay_on_top(self, master=None, *args, **kw):
         self.bind("<Map>", lambda e, s=self: _on_window_map(e, s), add="+")
     except Exception:
         pass
+    try:   # v22ze-376: a window that opens is said aloud, its Esc / Enter keys work, and Alt+Right reads a hint
+        self.bind("<Map>", lambda e, s=self: _speech_window_mapped(e, s), add="+")
+        self.bind("<Destroy>", lambda e, s=self: _speech_window_destroyed(e, s), add="+")
+        self.bind("<Alt-Right>", _speech_read_hint)
+    except Exception:
+        pass
 
 
 if _orig_toplevel_init is not None:
@@ -417,6 +423,187 @@ for _mbn in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel",
              "askyesnocancel", "askretrycancel", "askquestion"):
     _wrap_messagebox(_mbn)
 _wrap_message_boxes()   # v22ze-375: outermost, so what is said is what the person is shown
+
+
+# ── v22ze-376: windows and controls, for the ear (and Esc / Enter for the keyboard) ──────────────────────────────
+_SPEECH_STATE = {"skip": None, "last": (None, 0.0)}
+
+
+def _hint_for_widget(w):
+    """The one-line hint of a control (its hover tip, else the help-registry line for its text), or ''."""
+    try:
+        h = getattr(w, "_hint_text", "")
+        if h:
+            return str(h)
+        if w.winfo_class() == "TNotebook":
+            t = help_topic_for(w.tab(w.select(), "text"))
+            return t[1] if t else ""
+        t = _help_widget_topic(w)
+        return t[2] if t else ""
+    except Exception:
+        return ""
+
+
+def _speech_read_hint(e):
+    """Alt+Right: say the hint of the control that has the keyboard."""
+    try:
+        w = e.widget.focus_get()
+    except Exception:
+        w = None
+    _say((_hint_for_widget(w) if w is not None else "") or "No help for this control.")
+    return "break"
+
+
+def _on_focus_in(e):
+    """With speech on, a control that takes the keyboard says its name, kind and state (and its hint if hints are automatic)."""
+    if not _SPEAKER.s.get("on"):
+        return
+    w = e.widget
+    try:
+        if w.winfo_class() not in speech.FOCUS_CLASSES:
+            return
+    except Exception:
+        return
+    if _SPEECH_STATE["skip"] is w:
+        _SPEECH_STATE["skip"] = None
+        return
+    now = time.time()
+    if _SPEECH_STATE["last"][0] is w and now - _SPEECH_STATE["last"][1] < 0.3:
+        return
+    _SPEECH_STATE["last"] = (w, now)
+    t = speech.describe_widget(w)
+    if t and _SPEAKER.s.get("hints_auto"):
+        h = _hint_for_widget(w)
+        if h:
+            t += ". " + h
+    _say(t)
+
+
+def _dialog_buttons(win):
+    """(the button Esc should press, the button Enter should press) in a small window, found by their text."""
+    btns = [w for w in speech.walk(win) if w.winfo_class() in ("Button", "TButton")]
+
+    def pick(names):
+        for n in names:
+            for b in btns:
+                try:
+                    t = str(b.cget("text")).lower().replace("\u2026", "").replace("...", "").strip()
+                except Exception:
+                    continue
+                if t == n:
+                    return b
+        return None
+
+    return (pick(("cancel", "close", "done", "no", "skip", "dismiss", "ok", "got it")),
+            pick(("ok", "apply", "use this", "save", "yes", "run", "create", "start", "continue", "done", "close")))
+
+
+def _press(b):
+    try:
+        if str(b.cget("state")) != "disabled":
+            b.invoke()
+    except Exception:
+        pass
+
+
+def _dialog_keys(win):
+    """Esc presses a small window's Cancel / Close, Enter presses its main button; Enter on a focused button presses that button.
+    A window that already binds the key itself is left alone."""
+    if type(win) is not tk.Toplevel or getattr(win, "_dialog_keys_done", False):
+        return
+    win._dialog_keys_done = True
+    esc, ret = _dialog_buttons(win)
+    if esc is not None and not win.bind("<Escape>"):
+        win.bind("<Escape>", lambda e, b=esc: (_press(b), "break")[1])
+    if ret is not None and not win.bind("<Return>"):
+        def _enter(e, b=ret, w=win):
+            try:
+                f = w.focus_get()
+            except Exception:
+                f = None
+            c = f.winfo_class() if f is not None else ""
+            if c in ("Button", "TButton"):
+                _press(f)
+                return "break"
+            if c in ("Text", "Listbox", "Treeview"):
+                return None
+            _press(b)
+            return "break"
+        win.bind("<Return>", _enter)
+
+
+def _speech_window_mapped(e, win):
+    if e.widget is not win or getattr(win, "_speech_done", False):
+        return
+    win._speech_done = True
+    try:
+        if win.overrideredirect() or isinstance(win, TkPopupMenu) or type(win).__name__ == "SplashScreen":
+            return
+        win.after(200, lambda: _speech_window_ready(win))
+    except Exception:
+        pass
+
+
+def _speech_window_ready(win):
+    try:
+        if not win.winfo_exists() or getattr(win, "_speech_ready_done", False):
+            return
+        win._speech_ready_done = True
+        _dialog_keys(win)
+        if not _SPEAKER.s.get("on"):
+            return
+        title = str(win.title() or "").strip()
+        if not title:
+            return
+        body = speech.window_text(win) if type(win) is tk.Toplevel else ""
+        try:
+            f = win.focus_get()
+        except Exception:
+            f = None
+        if f is not None and f.winfo_toplevel() is win:
+            ctl = f if f.winfo_class() in speech.FOCUS_CLASSES else None
+        else:
+            ctl = speech.first_control(win)
+            if ctl is not None:
+                try:
+                    win.focus_force()
+                    ctl.focus_set()
+                except Exception:
+                    pass
+        win._speech_spoke = True
+        parts = [title + " window"]
+        if body:
+            parts.append(body)
+        if ctl is not None:
+            _SPEECH_STATE["skip"] = ctl
+            d = speech.describe_widget(ctl)
+            if d and _SPEAKER.s.get("hints_auto"):
+                h = _hint_for_widget(ctl)
+                d += (". " + h) if h else ""
+            parts.append(d)
+        _say(". ".join(p for p in parts if p))
+    except Exception:
+        pass
+
+
+def _speech_window_destroyed(e, win):
+    if e.widget is not win or not getattr(win, "_speech_spoke", False):
+        return
+    try:
+        root = _APP_ROOT[0]
+        root.after(150, _speech_back)
+    except Exception:
+        pass
+
+
+def _speech_back():
+    nw = _newest_window()
+    t = ""
+    try:
+        t = str(nw.title()).strip() if nw is not None else ""
+    except Exception:
+        pass
+    _say("Back to " + (t if t else "the main window"), interrupt=False)
 
 
 # ── v22ze-210: tester log (local only; nothing is ever sent) ──
@@ -807,7 +994,10 @@ class TkPopupMenu(tk.Toplevel):
         if i is None or not (0 <= i < len(self._rowinfo)):
             return
         inf = self._rowinfo[i]
-        _say(speech.item_text(inf["kind"], inf["label"], inf["accel"], inf["checked"]))
+        t = speech.item_text(inf["kind"], inf["label"], inf["accel"], inf["checked"])
+        if inf["help"] and _SPEAKER.s.get("hints_auto"):   # v22ze-376
+            t += ". " + inf["help"]
+        _say(t)
 
     def _set_sel(self, i, show_tip=False, announce=None):
         """Light row i (None = none).  The one place that changes which row is lit, for mouse and keys alike.
@@ -18184,6 +18374,10 @@ class ToolTip:
         self.delay = delay
         self.wraplength = wraplength
         self.side = side   # v22ze-372: "right" puts the tip beside the menu the widget is in
+        try:
+            widget._hint_text = text   # v22ze-376: Alt+Right reads it aloud
+        except Exception:
+            pass
         self.tip_window = None
         self._after_id = None
         widget.bind("<Enter>", self._schedule, add="+")
@@ -21092,6 +21286,8 @@ class MidisoftStudio:
         # v22ze-375: speech on / off, from any window of the program (bind_all)
         for _seq in (("<Alt-a>", "<Alt-A>") if sys.platform != "darwin" else ()) + ("<Control-Shift-A>", "<Control-Shift-a>"):
             root.bind_all(_seq, lambda e: (self._toggle_speech(), "break")[1])
+        root.bind_all("<FocusIn>", _on_focus_in, add="+")   # v22ze-376: a control that takes the keyboard says what it is
+        root.bind("<Alt-Right>", _speech_read_hint)         # (other windows get it from _toplevel_init_stay_on_top)
         self._shutting_down = False
         self._tick_job = None
         self._speech_init()   # v22ze-375
@@ -22094,7 +22290,7 @@ class MidisoftStudio:
         self._refresh_views()
         return all_flags
 
-    def _set_key_signature(self):
+    def _set_key_signature(self, on_applied=None):
         """Open a dialog to view/override the song's key signature.
 
         Auto-detection (Krumhansl-Schmuckler, see detect_key_signature())
@@ -22171,7 +22367,13 @@ class MidisoftStudio:
         def _apply():
             self.song.key_sig = pick_var.get()
             self.modified = True
+            self.song.modified = True   # v22ze-376: the key is saved in the file, so closing must ask about saving, and the title shows it
             self._update_title()
+            if on_applied is not None:   # v22ze-376: Score Settings shows the new key as soon as it is applied
+                try:
+                    on_applied()
+                except Exception:
+                    pass
             try:
                 if self._score_view and self._score_view.winfo_exists():
                     self._score_view._draw(cursor_tick=0)
@@ -22523,7 +22725,7 @@ class MidisoftStudio:
         _lbl(key_row, "", textvariable=key_display_var, fg=BLUE,
              font=("TkDefaultFont", 9, "bold"), width=6).pack(side=tk.LEFT)
         _tt(tk.Button(key_row, text="Change…",
-                  command=lambda: (self._set_key_signature(), _refresh_key_display()),
+                  command=lambda: self._set_key_signature(on_applied=_refresh_key_display),   # v22ze-376
                   **bb),
             "View the auto-detected suggestion and set the piece's key "
             "signature -- affects both this app's own on-screen notation "
@@ -24366,11 +24568,13 @@ class MidisoftStudio:
                  bg=BG, fg="#8b949e", font=("TkDefaultFont", 8)).pack(padx=20, anchor="w")
         on_var = tk.IntVar(value=1 if s["on"] else 0); self._speech_on_var = on_var
         start_var = tk.IntVar(value=1 if s["start_on"] else 0)
+        hints_var = tk.IntVar(value=1 if s.get("hints_auto") else 0)   # v22ze-376
         cb = dict(bg=BG, fg=FG, selectcolor="#21262d", activebackground=BG, activeforeground=FG, anchor="w")
         c1 = tk.Checkbutton(dlg, text="Speech on now (%s)" % self._speech_key_name(), variable=on_var,
                             command=lambda: self._toggle_speech() if bool(on_var.get()) != bool(_SPEAKER.s["on"]) else None, **cb)
         c1.pack(fill=tk.X, padx=20, pady=(10, 0))
         tk.Checkbutton(dlg, text="Start with speech on", variable=start_var, **cb).pack(fill=tk.X, padx=20)
+        tk.Checkbutton(dlg, text="Read hints automatically (otherwise Alt+Right reads the hint)", variable=hints_var, **cb).pack(fill=tk.X, padx=20)
         eng_lbl = tk.Label(dlg, text="", bg=BG, fg=FG, anchor="w"); eng_lbl.pack(fill=tk.X, padx=20, pady=(6, 2))
         grid = tk.Frame(dlg, bg=BG); grid.pack(padx=20, pady=4, anchor="w")
         vars_ = {}
@@ -24396,7 +24600,7 @@ class MidisoftStudio:
             d = dict(_SPEAKER.s)
             for k, v in vars_.items():
                 d[k] = v.get()
-            d["engine"] = eng_var.get(); d["voice"] = voice_var.get(); d["start_on"] = bool(start_var.get())
+            d["engine"] = eng_var.get(); d["voice"] = voice_var.get(); d["start_on"] = bool(start_var.get()); d["hints_auto"] = bool(hints_var.get())
             _SPEAKER.s = speech.clean_settings(d)
             eng_lbl.configure(text="Engine in use: " + _SPEAKER.engine_label())
             if save:

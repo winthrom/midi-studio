@@ -24,6 +24,7 @@ import threading
 DEFAULTS = {
     "on": False,            # this session; speech is silent at every start unless start_on (or --speech) says otherwise
     "start_on": False,      # saved: start with speech on (and say hello once)
+    "hints_auto": False,    # saved: read each hint aloud after the name (otherwise Alt+Right reads it)
     "engine": "auto",       # "auto" or one of ENGINES
     "voice": "en-gb",       # an eSpeak voice name, used by espeak-ng and espeak only
     "speed": 140,           # words a minute
@@ -57,7 +58,7 @@ def clean_settings(d):
             if k not in d:
                 continue
             v = d[k]
-            if k in ("on", "start_on"):
+            if k in ("on", "start_on", "hints_auto"):
                 out[k] = bool(v)
             elif k == "engine":
                 out[k] = v if v == "auto" or v in ENGINES else "auto"
@@ -186,6 +187,155 @@ def list_voices(name, exe):
         if len(cols) >= 2 and _VOICE_OK.match(cols[1]) and cols[1] not in out:
             out.append(cols[1])
     return out
+
+
+# ── v22ze-376: describing windows and controls (duck-typed: no tkinter import) ─────────────────────────────────────
+_KINDS = {
+    "Button": "button", "TButton": "button", "Checkbutton": "checkbox", "TCheckbutton": "checkbox",
+    "Radiobutton": "radio button", "TRadiobutton": "radio button", "Entry": "text box", "TEntry": "text box",
+    "Spinbox": "number box", "TSpinbox": "number box", "TCombobox": "choice box", "Listbox": "list",
+    "Text": "text area", "Scale": "slider", "TScale": "slider", "TNotebook": "tabs", "Treeview": "table",
+}
+FOCUS_CLASSES = frozenset(_KINDS)
+_LABEL_CLASSES = ("Label", "TLabel", "Message")
+
+
+def walk(w):
+    """Every widget inside w, in the order they were made (a window's own child windows are left out)."""
+    try:
+        kids = w.winfo_children()
+    except Exception:
+        return
+    for c in kids:
+        try:
+            if c.winfo_class() in ("Toplevel", "Tk"):
+                continue
+        except Exception:
+            continue
+        yield c
+        yield from walk(c)
+
+
+def _cget(w, opt, default=""):
+    try:
+        return w.cget(opt)
+    except Exception:
+        return default
+
+
+def _label_text(w):
+    t = _cget(w, "text")
+    var = str(_cget(w, "textvariable"))
+    if var:
+        try:
+            t = w.getvar(var)
+        except Exception:
+            pass
+    return clean_text(t)
+
+
+def label_for(w):
+    """The name of a box that has none of its own: the label beside it (same grid row, to its left) or just before it."""
+    try:
+        parent = w.master
+        gi = w.grid_info()
+        if gi:
+            row, col = int(gi.get("row", 0)), int(gi.get("column", 0))
+            best = None
+            for s in parent.grid_slaves(row=row):
+                if s.winfo_class() in _LABEL_CLASSES and int(s.grid_info().get("column", 0)) < col:
+                    if best is None or int(s.grid_info()["column"]) > int(best.grid_info()["column"]):
+                        best = s
+            if best is not None:
+                return _label_text(best)
+        for level in (parent, getattr(parent, "master", None)):
+            if level is None:
+                break
+            sibs = level.pack_slaves() if level is parent else level.pack_slaves()
+            me = w if level is parent else parent
+            if me in sibs:
+                for s in reversed(sibs[: sibs.index(me)]):
+                    if s.winfo_class() in _LABEL_CLASSES:
+                        return _label_text(s)
+                    if s.winfo_class() not in ("Frame", "TFrame"):
+                        break
+    except Exception:
+        pass
+    return ""
+
+
+def describe_widget(w):
+    """What to say when the keys arrive on a control: its name, what kind it is, and its state or value."""
+    try:
+        cls = w.winfo_class()
+    except Exception:
+        return ""
+    kind = _KINDS.get(cls)
+    if not kind:
+        return ""
+    name = _label_text(w) if cls in ("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton") else ""
+    if not name:
+        name = label_for(w)
+    state = ""
+    try:
+        if cls in ("Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"):
+            if cls[0] == "T":
+                on = bool(w.instate(["selected"]))
+            else:
+                v = str(w.getvar(str(w.cget("variable"))))
+                on = v == str(w.cget("onvalue" if "Check" in cls else "value"))
+            if "Check" in cls:
+                state = "checked" if on else "not checked"
+            else:
+                state = "selected" if on else "not selected"
+        elif cls in ("Entry", "TEntry", "Spinbox", "TSpinbox", "TCombobox"):
+            v = clean_text(w.get())
+            state = v if v else "empty"
+        elif cls == "Listbox":
+            n = int(w.size())
+            sel = w.curselection()
+            state = "%d item%s" % (n, "" if n == 1 else "s")
+            if sel:
+                state += ", " + clean_text(w.get(sel[0])) + " selected"
+        elif cls in ("Scale", "TScale"):
+            state = clean_text(w.get())
+        elif cls == "TNotebook":
+            tabs = w.tabs()
+            cur = w.index(w.select())
+            name = name or "Tab"
+            state = "%s, %d of %d" % (clean_text(w.tab(w.select(), "text")), cur + 1, len(tabs))
+    except Exception:
+        pass
+    if str(_cget(w, "state")) == "disabled":
+        state = (state + ", " if state else "") + "unavailable"
+    return ", ".join(p for p in (name, kind, state) if p)
+
+
+def first_control(win):
+    """The first control in a window that can take the keyboard: shown, not disabled, not set to be skipped."""
+    for c in walk(win):
+        try:
+            if c.winfo_class() not in FOCUS_CLASSES or not c.winfo_viewable():
+                continue
+            if str(_cget(c, "state")) == "disabled" or str(_cget(c, "takefocus")) == "0":
+                continue
+            return c
+        except Exception:
+            continue
+    return None
+
+
+def window_text(win, min_len=25, limit=450):
+    """The sentences shown in a small window (short field labels are left to the controls' own names).  Empty for a busy window."""
+    labels = [c for c in walk(win) if c.winfo_class() in _LABEL_CLASSES]
+    if len(labels) > 14:
+        return ""
+    parts = []
+    for c in labels:
+        t = _label_text(c)
+        if len(t) >= min_len:
+            parts.append(t.rstrip(". "))
+    return clean_text(". ".join(parts), limit)
 
 
 class Speaker:
