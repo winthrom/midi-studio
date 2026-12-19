@@ -47,6 +47,15 @@ _APP_ROOT = [None]  # the main window, set when the app starts
 _orig_toplevel_init = tk.Toplevel.__init__ if isinstance(tk.Toplevel, type) else None
 
 
+def _safe_bind(bind, seq, fn):
+    """v22ze-383: bind a key; if this system does not know the key name (tkinter says 'bad event type or keysym'), skip it instead of stopping the program."""
+    try:
+        bind(seq, fn)
+        return True
+    except tk.TclError:
+        return False
+
+
 _TYPING_CLASSES = frozenset(("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox"))
 _OWN_ARROWS = frozenset(("TNotebook", "Scale", "TScale", "Treeview"))
 _OWN_SPACE = frozenset(("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton", "Listbox", "Treeview",
@@ -21371,12 +21380,13 @@ class MidisoftStudio:
         root.bind("<Alt-Down>", _speech_read_window)        # v22ze-377
         root.bind("<Alt-Up>", _speech_where)
         # v22ze-381: keys for the main window (F1 is in _help_f1)
-        root.bind("<F6>", lambda e: self._f6(e, 1))
-        root.bind("<Shift-F6>", lambda e: self._f6(e, -1))
+        _safe_bind(root.bind, "<F6>", lambda e: self._f6(e, 1))
+        _safe_bind(root.bind, "<Shift-F6>", lambda e: self._f6(e, -1))
         for _seq in ("<Control-k>", "<Control-K>"):
-            root.bind(_seq, self._command_palette)
+            _safe_bind(root.bind, _seq, self._command_palette)
+        # v22ze-383: ISO_Left_Tab is a Linux-only key name (Windows and macOS refuse it); a name the system does not know is skipped
         for _seq, _st in (("<Control-Tab>", 1), ("<Control-Shift-Tab>", -1), ("<Control-ISO_Left_Tab>", -1)):
-            root.bind_all(_seq, lambda e, st=_st: self._ctrl_tab(e, st))
+            _safe_bind(root.bind_all, _seq, lambda e, st=_st: self._ctrl_tab(e, st))
         # Esc or a tap on Ctrl stops the voice at once (as in screen readers); add="+" leaves what the key normally does alone
         root.bind_all("<Escape>", lambda e: _SPEAKER.stop(), add="+")
         for _k in ("Control_L", "Control_R"):

@@ -944,3 +944,9 @@ Keep the guide friendly to the plain and Word versions: real headings (they are 
 (the keys, how the guide is organised, which file to use); keep its key list in step with the real keys.  `_open_guide_file(ext)` opens the file next to the program, else the copy on the project's web page.
 The files travel with every package (stage_app.sh, the Windows installer and zip, the macOS bundle and zip, the release and dev-build uploads).
 The Windows test for Piper compares paths with `os.path.normcase` (Windows reports the extension as `.BAT`).
+
+### Windows start-up repair (v22ze-383, 2026-12-19)
+
+Build 381 bound `<Control-ISO_Left_Tab>` (the name Linux gives to Shift+Tab); Windows and macOS do not know it, so `MidisoftStudio.__init__` raised `TclError: bad event type or keysym` and the program did not start there.
+Only `tests/test_lyrics_edit.py` builds the real window, which is how CI found it; the stand-in tests of 381 could not.  **Rule:** any key bound in `__init__` goes through `_safe_bind` unless it is a name every system has
+(`Control-Tab`, `Control-Shift-Tab`, `F6`, `Control-k` are fine; `ISO_*`, `KP_*` and other X11 names are not).  `tests/test_safe_bind_383.py` checks the helper and that no `ISO_` name is bound outside it.
