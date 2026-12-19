@@ -901,3 +901,9 @@ re-activates the main window).  Esc and a tap on Ctrl stop the voice (`bind_all`
 (`speech.window_text`, 220 characters, whole sentences); Alt+Down (`_speech_read_window`) reads all of it.  **To find out what spoke:** start the program with `MIDI_STUDIO_SPEECH_LOG=~/speech.txt`; each spoken text is appended
 with the time and the four nearest callers (`Speaker._log`); nothing is written otherwise.  Open: "File men" (the last word of an announcement sounds clipped): try `argv` instead of stdin for eSpeak, or a closing full stop, once the
 maintainer's terminal test says which.
+
+### Speech repairs (v22ze-378, 2026-12-19)
+
+"File men": `espeak-ng --stdin` drops the end of text that has no line break (maintainer's test: `printf 'File menu' | espeak-ng --stdin` says "men"); `Speaker._work` now sends `text + "\n"`.
+NameError at startup: the window hooks in `_toplevel_init_stay_on_top` named speech functions defined later in gui.py; windows mapped during import raised NameError for every Map/Destroy.  The hooks now go
+through `_speech_late(name, ...)`, which looks the function up when the event fires and does nothing if it is not there yet.

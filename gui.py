@@ -47,6 +47,14 @@ _APP_ROOT = [None]  # the main window, set when the app starts
 _orig_toplevel_init = tk.Toplevel.__init__ if isinstance(tk.Toplevel, type) else None
 
 
+def _speech_late(name, *args):
+    """v22ze-378: call a speech function by name; if gui.py has not finished loading yet (a window opened very early), do nothing."""
+    f = globals().get(name)
+    if f is None:
+        return None
+    return f(*args)
+
+
 def _toplevel_init_stay_on_top(self, master=None, *args, **kw):
     """v22ze-148: a window opened from the main window (floated Score, Mixer,
     dialogs...) is made "transient" for it, so the window manager always keeps
@@ -69,11 +77,11 @@ def _toplevel_init_stay_on_top(self, master=None, *args, **kw):
     except Exception:
         pass
     try:   # v22ze-376: a window that opens is said aloud, its Esc / Enter keys work, and Alt+Right reads a hint
-        self.bind("<Map>", lambda e, s=self: _speech_window_mapped(e, s), add="+")
-        self.bind("<Destroy>", lambda e, s=self: _speech_window_destroyed(e, s), add="+")
-        self.bind("<Alt-Right>", _speech_read_hint)
-        self.bind("<Alt-Down>", _speech_read_window)   # v22ze-377
-        self.bind("<Alt-Up>", _speech_where)
+        self.bind("<Map>", lambda e, s=self: _speech_late("_speech_window_mapped", e, s), add="+")
+        self.bind("<Destroy>", lambda e, s=self: _speech_late("_speech_window_destroyed", e, s), add="+")
+        self.bind("<Alt-Right>", lambda e: _speech_late("_speech_read_hint", e))
+        self.bind("<Alt-Down>", lambda e: _speech_late("_speech_read_window", e))   # v22ze-377
+        self.bind("<Alt-Up>", lambda e: _speech_late("_speech_where", e))
     except Exception:
         pass
 

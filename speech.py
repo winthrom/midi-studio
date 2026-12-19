@@ -484,7 +484,7 @@ class Speaker:
                         continue
                     self._proc = p
                 try:
-                    p.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None, timeout=90)
+                    p.communicate(input=(stdin_text + "\n").encode("utf-8") if stdin_text is not None else None, timeout=90)   # v22ze-378: a line end stops eSpeak clipping the last word
                 except subprocess.TimeoutExpired:
                     p.kill()
                 with self._lock:
