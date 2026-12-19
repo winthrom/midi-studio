@@ -912,3 +912,13 @@ through `_speech_late(name, ...)`, which looks the function up when the event fi
 
 CI showed that on Windows and macOS `win.focus_get()` right after a window opens returns the window itself, so `_speech_window_ready` found no control and read only the title and text.  The window itself (or any
 non-control) is now treated as "nothing has the keyboard": the first control is chosen and given the keyboard, as on Linux.
+
+### Piper engine (v22ze-380, 2026-12-19)
+
+Piper (a local neural voice; no internet, no cloud) is the first engine tried when three things are present (`Speaker.engines`): the program (`find_piper`), a voice (`find_piper_model`) and a sound player (`player_command`).
+Only the name `piper-tts` is searched for on the path: a plain `piper` is a mouse-settings program on Arch and starting it opens a window.  Other places: `/opt/piper-tts/piper`, `~/piper/piper`.  A voice is a `.onnx` file with a
+`.onnx.json` beside it; the setting `piper_model` names one, otherwise the first `en_US*` (then `en_*`) file in `~/piper-voices` is used.  Each announcement is a `_PiperJob` (looks like a process to `Speaker`): Piper writes a
+temporary .wav (`--output_file`), then the player plays it; `terminate()` stops whichever step is running, so Esc and a newer announcement work as with the other engines.  Speed maps to `--length_scale = 140 / speed`
+(clamped 0.5..2.0; 140 is the voice's own pace).  Pitch, gap, volume and the eSpeak voice name do not apply to Piper.  Players: paplay, pw-play, aplay, play (Linux), afplay (macOS), PowerShell SoundPlayer (Windows).
+Tested on EndeavourOS only (`yay -S piper-tts-bin`; voice `en_US-lessac-medium` downloaded from huggingface.co/rhasspy/piper-voices; 0.24 s for "File menu." on the maintainer's machine).  **Not yet done:** installing Piper on
+Kubuntu, Windows and macOS (the Windows idea: a download step like LilyPond's, pinned checksums); the macOS and Windows players are untested.  Voice licences differ: check each before recommending one.

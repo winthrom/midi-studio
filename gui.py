@@ -24657,12 +24657,27 @@ class MidisoftStudio:
         cur = _SPEAKER.engine()
         ttk.Combobox(grid, textvariable=voice_var, values=speech.list_voices(*cur) if cur else [], width=18).grid(row=5, column=1, padx=(10, 0), pady=2)
 
+        tk.Label(grid, text="Voice file (Piper)", bg=BG, fg=FG, anchor="w").grid(row=6, column=0, sticky="w", pady=2)   # v22ze-380
+        piper_var = tk.StringVar(value=s.get("piper_model", ""))
+        tk.Entry(grid, textvariable=piper_var, width=30).grid(row=6, column=1, padx=(10, 0), pady=2)
+
+        def _browse_voice():
+            f = filedialog.askopenfilename(parent=dlg, title="Piper voice file", initialdir=os.path.expanduser("~/piper-voices"),
+                                           filetypes=[("Piper voice", "*.onnx"), ("All files", "*")])
+            if f:
+                piper_var.set(f)
+                _collect()
+
+        tk.Button(grid, text="Browse…", command=_browse_voice).grid(row=6, column=2, padx=(6, 0), pady=2)
+
         def _collect(save=False):
             d = dict(_SPEAKER.s)
             for k, v in vars_.items():
                 d[k] = v.get()
+            d["piper_model"] = piper_var.get().strip()
             d["engine"] = eng_var.get(); d["voice"] = voice_var.get(); d["start_on"] = bool(start_var.get()); d["hints_auto"] = bool(hints_var.get())
             _SPEAKER.s = speech.clean_settings(d)
+            _SPEAKER.engines(refresh=True)   # v22ze-380: a new voice file can make Piper available
             eng_lbl.configure(text="Engine in use: " + _SPEAKER.engine_label())
             if save:
                 self._speech_save()

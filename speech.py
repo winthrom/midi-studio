@@ -10,6 +10,7 @@ Engines, in the order they are tried (only those present are used):
     sapi                       Windows (the built-in speech service, through PowerShell)
     spd-say                    speech-dispatcher (Linux); on many systems espeak-ng is behind it
     flite                      small CMU engine
+    piper                      (v22ze-380) a local neural voice, tried FIRST when the program, a voice file and a sound player are all found; nothing is sent over the internet
 The text goes to the engine on standard input where the engine allows it (so a file name starting with "-" is never taken
 for an option), and is cleaned first.
 """
@@ -19,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -32,12 +34,13 @@ DEFAULTS = {
     "gap": 4,               # eSpeak: pause between words, in 10 ms units
     "pitch": 50,            # 0..99
     "volume": 100,          # 0..200
+    "piper_model": "",      # v22ze-380: path of a Piper voice (.onnx); empty = look in ~/piper-voices
 }
 LIMITS = {"speed": (60, 450), "gap": (0, 40), "pitch": (0, 99), "volume": (0, 200)}
-ENGINES = ("espeak-ng", "espeak", "say", "sapi", "spd-say", "flite")
+ENGINES = ("piper", "espeak-ng", "espeak", "say", "sapi", "spd-say", "flite")
 NICE = {
     "espeak-ng": "eSpeak NG", "espeak": "eSpeak", "say": "macOS speech (say)",
-    "sapi": "Windows speech", "spd-say": "speech-dispatcher (spd-say)", "flite": "Flite",
+    "sapi": "Windows speech", "spd-say": "speech-dispatcher (spd-say)", "flite": "Flite", "piper": "Piper",
 }
 TEST_PHRASE = "Fix Chords. Measure twelve. C sharp."
 INSTALL_HELP = (
@@ -45,7 +48,8 @@ INSTALL_HELP = (
     "  Arch / EndeavourOS:  sudo pacman -S espeak-ng\n"
     "  Debian / Ubuntu / Kubuntu:  sudo apt install espeak-ng\n"
     "  Fedora:  sudo dnf install espeak-ng\n"
-    "On a Mac the built-in 'say' is used; on Windows the built-in speech service."
+    "On a Mac the built-in 'say' is used; on Windows the built-in speech service.\n"
+    "For a smoother voice, Piper can be added (see docs/MAINTAINING.md, \"Piper\")."
 )
 _VOICE_OK = re.compile(r"^[A-Za-z0-9_+\-]{1,40}$")
 _WIN_FLAGS = 0x08000000 if os.name == "nt" else 0   # no console window
@@ -63,6 +67,8 @@ def clean_settings(d):
                 out[k] = bool(v)
             elif k == "engine":
                 out[k] = v if v == "auto" or v in ENGINES else "auto"
+            elif k == "piper_model":
+                out[k] = v if isinstance(v, str) and len(v) <= 500 and "\0" not in v else ""
             elif k == "voice":
                 out[k] = v if isinstance(v, str) and _VOICE_OK.match(v) else DEFAULTS["voice"]
             else:
@@ -129,6 +135,8 @@ def find_engines(path=None):
     """[(name, executable)] for every engine present, in the order they are tried."""
     found = []
     for name in ENGINES:
+        if name == "piper":      # v22ze-380: found by Speaker.engines(), which also needs a voice file and a player
+            continue
         if name == "say" and sys.platform != "darwin":
             continue
         if name == "sapi":
@@ -149,12 +157,128 @@ def find_engines(path=None):
     return found
 
 
+def find_piper(path=None):
+    """The Piper program, or None.  Only the name 'piper-tts' is looked for on the path: a plain 'piper' is often a different program
+    (a mouse-settings tool on Arch), and starting it would open a window."""
+    exe = shutil.which("piper-tts", path=path)
+    if exe:
+        return exe
+    if path is None:
+        home = os.path.expanduser("~")
+        for c in ("/opt/piper-tts/piper", os.path.join(home, "piper", "piper"), os.path.join(home, "piper", "piper.exe"),
+                  os.path.join(os.environ.get("ProgramFiles", ""), "Piper", "piper.exe")):
+            if c and os.path.isfile(c):
+                return c
+    return None
+
+
+def find_piper_model(s):
+    """The voice file to use: the one in the settings if it exists, otherwise the first American (then any English) voice in ~/piper-voices.
+    A voice is a .onnx file with a .onnx.json file beside it.  '' if there is none."""
+    m = os.path.expanduser(str((s or {}).get("piper_model") or ""))
+    if m and os.path.isfile(m) and os.path.isfile(m + ".json"):
+        return m
+    d = os.path.join(os.path.expanduser("~"), "piper-voices")
+    try:
+        names = sorted(n for n in os.listdir(d) if n.endswith(".onnx") and os.path.isfile(os.path.join(d, n + ".json")))
+    except OSError:
+        return ""
+    for prefix in ("en_US", "en_"):
+        for n in names:
+            if n.startswith(prefix):
+                return os.path.join(d, n)
+    return os.path.join(d, names[0]) if names else ""
+
+
+def player_command(wav, path=None):
+    """argv that plays a .wav file with a player already on the computer, or None."""
+    if sys.platform == "darwin":
+        exe = shutil.which("afplay", path=path)
+        return [exe, wav] if exe else None
+    if sys.platform == "win32":
+        exe = shutil.which("powershell", path=path) or shutil.which("pwsh", path=path)
+        if not exe:
+            return None
+        return [exe, "-NoProfile", "-NonInteractive", "-Command",
+                "(New-Object Media.SoundPlayer '%s').PlaySync()" % wav.replace("'", "''")]
+    for name, extra in (("paplay", []), ("pw-play", []), ("aplay", ["-q"]), ("play", ["-q"])):
+        exe = shutil.which(name, path=path)
+        if exe:
+            return [exe] + extra + [wav]
+    return None
+
+
+class _PiperJob:
+    """Looks like a process to Speaker: makes the sound file with Piper, then plays it; terminate() stops whichever step is running."""
+
+    def __init__(self, runner, argv, text, make_player):
+        self._runner = runner
+        self._argv = argv
+        self._text = text
+        self._make_player = make_player
+        self._lock = threading.Lock()
+        self._cur = None
+        self._dead = False
+
+    def _start(self, argv, text):
+        with self._lock:
+            if self._dead or not argv:
+                return None
+            self._cur = self._runner(argv, text)
+            return self._cur
+
+    def communicate(self, input=None, timeout=None):
+        fd, wav = tempfile.mkstemp(suffix=".wav", prefix="midistudio_")
+        os.close(fd)
+        try:
+            p = self._start(self._argv + ["--output_file", wav], self._text)
+            if p is None:
+                return
+            p.communicate(input=input, timeout=timeout)
+            if self._dead or getattr(p, "returncode", 0) not in (0, None):
+                return
+            q = self._start(self._make_player(wav), None)
+            if q is not None:
+                q.communicate(timeout=timeout)
+        finally:
+            try:
+                os.remove(wav)
+            except OSError:
+                pass
+
+    def terminate(self):
+        with self._lock:
+            self._dead = True
+            p = self._cur
+        if p is not None:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+
+    def kill(self):
+        with self._lock:
+            self._dead = True
+            p = self._cur
+        if p is not None:
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+
 def build_command(name, exe, text, s):
     """(argv, stdin_text) for one announcement.  s is a cleaned settings dict."""
     s = clean_settings(s)
     if name in ("espeak-ng", "espeak"):
         return [exe, "-v", s["voice"], "-s", str(s["speed"]), "-g", str(s["gap"]), "-p", str(s["pitch"]),
                 "-a", str(s["volume"]), "--stdin"], text
+    if name == "piper":
+        model = find_piper_model(s)
+        if not model:
+            raise ValueError("no Piper voice file found")
+        scale = max(0.5, min(2.0, 140.0 / max(1, s["speed"])))   # speed 140 = the voice's own pace
+        return [exe, "--model", model, "--length_scale", "%.2f" % scale], text
     if name == "say":
         return [exe, "-r", str(s["speed"]), "-f", "-"], text
     if name == "sapi":
@@ -365,7 +489,14 @@ class Speaker:
     # ── engine ──────────────────────────────────────────────────────────
     def engines(self, refresh=False):
         if self._engines is None or refresh:
-            self._engines = find_engines(self._path)
+            es = find_engines(self._path)
+            try:   # v22ze-380: Piper goes first when the program, a voice file and a player are all there
+                pe = find_piper(self._path)
+                if pe and find_piper_model(self.s) and player_command("x.wav", self._path):
+                    es = [("piper", pe)] + es
+            except Exception:
+                pass
+            self._engines = es
         return self._engines
 
     def engine(self):
@@ -474,7 +605,10 @@ class Speaker:
                 continue
             try:
                 argv, stdin_text = build_command(e[0], e[1], text, self.s)
-                p = self._runner(argv, stdin_text)
+                if e[0] == "piper":
+                    p = _PiperJob(self._runner, argv, stdin_text, lambda w: player_command(w, self._path))
+                else:
+                    p = self._runner(argv, stdin_text)
                 with self._lock:
                     if gen != self._gen:
                         try:
