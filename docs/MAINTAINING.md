@@ -907,3 +907,8 @@ maintainer's terminal test says which.
 "File men": `espeak-ng --stdin` drops the end of text that has no line break (maintainer's test: `printf 'File menu' | espeak-ng --stdin` says "men"); `Speaker._work` now sends `text + "\n"`.
 NameError at startup: the window hooks in `_toplevel_init_stay_on_top` named speech functions defined later in gui.py; windows mapped during import raised NameError for every Map/Destroy.  The hooks now go
 through `_speech_late(name, ...)`, which looks the function up when the event fires and does nothing if it is not there yet.
+
+### Window focus on Windows and macOS (v22ze-379, 2026-12-19)
+
+CI showed that on Windows and macOS `win.focus_get()` right after a window opens returns the window itself, so `_speech_window_ready` found no control and read only the title and text.  The window itself (or any
+non-control) is now treated as "nothing has the keyboard": the first control is chosen and given the keyboard, as on Linux.

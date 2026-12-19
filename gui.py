@@ -615,9 +615,9 @@ def _speech_window_ready(win):
             f = win.focus_get()
         except Exception:
             f = None
-        if f is not None and f.winfo_toplevel() is win:
-            ctl = f if f.winfo_class() in speech.FOCUS_CLASSES else None
-        else:
+        if f is not None and f is not win and f.winfo_toplevel() is win and f.winfo_class() in speech.FOCUS_CLASSES:
+            ctl = f
+        else:   # v22ze-379: on Windows and macOS the window itself holds the keyboard; that is not a control, so move to the first one
             ctl = speech.first_control(win)
             if ctl is not None:
                 try:
