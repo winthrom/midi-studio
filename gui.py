@@ -47,6 +47,27 @@ _APP_ROOT = [None]  # the main window, set when the app starts
 _orig_toplevel_init = tk.Toplevel.__init__ if isinstance(tk.Toplevel, type) else None
 
 
+_TYPING_CLASSES = frozenset(("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox"))
+_OWN_ARROWS = frozenset(("TNotebook", "Scale", "TScale", "Treeview"))
+_OWN_SPACE = frozenset(("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton", "Listbox", "Treeview",
+                        "TNotebook", "Scale", "TScale"))
+
+
+def _key_is_for_control(e, key):
+    """v22ze-381: True when the control that has the keyboard uses this key itself, so the main window's Space / arrows / Home must not also act."""
+    try:
+        c = e.widget.winfo_class()
+    except Exception:
+        return False
+    if c in _TYPING_CLASSES:
+        return True
+    if key == "<space>":
+        return c in _OWN_SPACE
+    if key in ("<Left>", "<Right>"):
+        return c in _OWN_ARROWS
+    return False
+
+
 def _speech_late(name, *args):
     """v22ze-378: call a speech function by name; if gui.py has not finished loading yet (a window opened very early), do nothing."""
     f = globals().get(name)
@@ -11553,6 +11574,7 @@ class TracksView(tk.Frame):
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
         app.track_list.pack(fill=tk.BOTH, expand=True)
         app.track_list.bind("<Double-1>", lambda e: app._open_horizontal_roll())
+        app.track_list.bind("<<ListboxSelect>>", lambda e: app._speech_track_selected(), add="+")   # v22ze-381
         app.track_list.bind("<Button-3>", app._track_ctx)
         right = tk.Frame(pane, bg="#0d1117")
         pane.add(right, minsize=300)
@@ -12786,6 +12808,7 @@ class ScoreView(tk.Frame):
 
         nb = ttk.Notebook(self, height=42)
         nb.pack(fill=tk.X, side=tk.TOP)
+        self._tool_nb = nb   # v22ze-381: F6 and Ctrl+Tab
 
         def _on_tab_changed(event=None):
             idx = nb.index(nb.select())
@@ -21345,6 +21368,13 @@ class MidisoftStudio:
         root.bind("<Alt-Right>", _speech_read_hint)         # (other windows get it from _toplevel_init_stay_on_top)
         root.bind("<Alt-Down>", _speech_read_window)        # v22ze-377
         root.bind("<Alt-Up>", _speech_where)
+        # v22ze-381: keys for the main window (F1 is in _help_f1)
+        root.bind("<F6>", lambda e: self._f6(e, 1))
+        root.bind("<Shift-F6>", lambda e: self._f6(e, -1))
+        for _seq in ("<Control-k>", "<Control-K>"):
+            root.bind(_seq, self._command_palette)
+        for _seq, _st in (("<Control-Tab>", 1), ("<Control-Shift-Tab>", -1), ("<Control-ISO_Left_Tab>", -1)):
+            root.bind_all(_seq, lambda e, st=_st: self._ctrl_tab(e, st))
         # Esc or a tap on Ctrl stops the voice at once (as in screen readers); add="+" leaves what the key normally does alone
         root.bind_all("<Escape>", lambda e: _SPEAKER.stop(), add="+")
         for _k in ("Control_L", "Control_R"):
@@ -21514,6 +21544,9 @@ class MidisoftStudio:
         _popup_menu_safe(menu, event.x_root, event.y_root)
 
     def _help_f1(self, event=None):
+        if _SPEAKER.s.get("on"):   # v22ze-381: with speech on, F1 reads the keys that work here
+            self._speech_keys()
+            return "break"
         try:
             x, y = self.root.winfo_pointerxy()
             w = self.root.winfo_containing(x, y)
@@ -21539,6 +21572,7 @@ class MidisoftStudio:
         # safety net for the native menu bar is no longer needed here.
         mb = TkMenuBar(self.root)
         mb.pack(side="top", fill="x")
+        self._menubar = mb   # v22ze-381: Ctrl+K lists its commands
         fm=TkPopupMenu(mb,tearoff=0); mb.add_cascade(label="File",menu=fm)
         fm.add_command(label="New\tCtrl+N",command=self._new,accelerator="Ctrl+N")
         fm.add_command(label="Open…\tCtrl+O",command=self._open,accelerator="Ctrl+O")
@@ -21701,11 +21735,12 @@ class MidisoftStudio:
                ("<Control-q>",lambda: QuantizeDlg(self.root, self)),
                ("<Control-g>",lambda e=None: self._open_score_setup())]
         self._shortcut_binds = list(binds)  # v22ze-140: reused by floated panes
-        for key,fn in binds: self.root.bind(key,lambda e,f=fn:f())
+        for key,fn in binds: self.root.bind(key,lambda e,f=fn,k=key: None if _key_is_for_control(e, k) else f())   # v22ze-381: a button, box or list that has the keyboard keeps its own Space and arrow keys
 
     # ── Toolbar ───────────────────────────────────────────────────────────────
     def _build_toolbar(self):
         tb=tk.Frame(self.root,bg="#161b22",pady=3); tb.pack(fill=tk.X)
+        self._toolbar = tb   # v22ze-381
         bc=dict(bg="#21262d",fg="white",activebackground="#30363d",activeforeground="white",
                 relief=tk.FLAT,padx=7,pady=4,font=("TkDefaultFont",10))
         tk.Button(tb,text="⏮",command=self._rewind_to_start,
@@ -24611,6 +24646,304 @@ class MidisoftStudio:
                     v.set(1 if _SPEAKER.s["on"] else 0)
                 except Exception:
                     pass
+
+    # ── v22ze-381: keys for the main window ─────────────────────────────────
+    def _within(self, w, anc):
+        while w is not None:
+            if w is anc:
+                return True
+            w = getattr(w, "master", None)
+        return False
+
+    def _regions(self):
+        """[(name, container, target)] for the areas F6 visits that are on screen: where the keyboard goes, and the widget that holds it."""
+        out = []
+        tb = getattr(self, "_toolbar", None)
+        if tb is not None and getattr(self, "play_btn", None) is not None:
+            out.append(("Playback buttons", tb, self.play_btn))
+        sv = getattr(self, "_score_view", None)
+        nb = getattr(sv, "_tool_nb", None) if sv is not None else None
+        if nb is not None:
+            out.append(("Score tools", nb, nb))
+        cv = getattr(sv, "canvas", None) if sv is not None else None
+        if cv is not None:
+            out.append(("Score", cv, cv))
+        tl = getattr(self, "track_list", None)
+        if tl is not None:
+            out.append(("Tracks", tl, tl))
+        mc = getattr(getattr(self, "_mixer_pane", None), "content", None)
+        if mc is not None:
+            out.append(("Mixer", mc, speech.first_control(mc) or mc))
+        keep = []
+        for r in out:
+            try:
+                if r[1].winfo_exists() and r[1].winfo_viewable() and r[2].winfo_exists():
+                    keep.append(r)
+            except Exception:
+                pass
+        return keep
+
+    def _f6(self, event=None, step=1):
+        """F6 / Shift+F6: the keyboard goes to the next / previous area of the main window, which says its name."""
+        try:
+            regs = self._regions()
+            if not regs:
+                return "break"
+            try:
+                f = self.root.focus_get()
+            except Exception:
+                f = None
+            cur = None
+            for i, (_n, c, _t) in enumerate(regs):
+                if f is not None and self._within(f, c):
+                    cur = i
+            if cur is None:
+                cur = getattr(self, "_f6_last", None)
+            if cur is None:
+                cur = -1 if step > 0 else 0
+            i = (cur + step) % len(regs)
+            self._f6_last = i
+            name, _c, target = regs[i]
+            if target.winfo_class() in speech.FOCUS_CLASSES:
+                _SPEECH_STATE["skip"] = target
+            target.focus_set()
+            text = name
+            if name == "Tracks":
+                text += ". " + self._track_phrase(empty="%d track%s")
+            else:
+                d = speech.describe_widget(target) if target.winfo_class() in speech.FOCUS_CLASSES else ""
+                if d:
+                    text += ". " + d
+            _say(text)
+        except Exception:
+            pass
+        return "break"
+
+    def _ctrl_tab(self, event=None, step=1):
+        """Ctrl+Tab / Ctrl+Shift+Tab: the next / previous tab of the tabs that have the keyboard (or the first tabs in the window); says the tab."""
+        try:
+            try:
+                f = self.root.focus_get()
+            except Exception:
+                f = None
+            nb, w = None, f
+            while w is not None:
+                if w.winfo_class() == "TNotebook":
+                    nb = w
+                    break
+                w = getattr(w, "master", None)
+            if nb is None:
+                top = f.winfo_toplevel() if f is not None else self.root
+                for w in speech.walk(top):
+                    if w.winfo_class() == "TNotebook" and w.winfo_viewable():
+                        nb = w
+                        break
+            if nb is None:
+                return None
+            tabs = [t for t in nb.tabs() if str(nb.tab(t, "state")) == "normal"]
+            if len(tabs) < 2:
+                return "break"
+            cur = nb.select()
+            i = tabs.index(cur) if cur in tabs else 0
+            j = (i + step) % len(tabs)
+            nb.select(tabs[j])
+            _say("%s, tab %d of %d" % (speech.clean_text(nb.tab(tabs[j], "text")), j + 1, len(tabs)))
+            return "break"
+        except Exception:
+            return None
+
+    def _track_phrase(self, empty=""):
+        """What is said about the track chosen in the list: name, instrument, number of notes, muted / solo / armed."""
+        try:
+            sel = self.track_list.curselection()
+            tmap = getattr(self, "_track_list_map", None) or []
+            if not sel or sel[0] >= len(tmap):
+                n = len(tmap)
+                return (empty % (n, "" if n == 1 else "s")) + ". Up and Down choose one" if empty else "No track chosen"
+            orig = tmap[sel[0]]
+            if orig is None:
+                ly = getattr(self.song, "lyrics", None)
+                n = len(ly.syllables) if ly else 0
+                return "Lyrics, %d syllable%s" % (n, "" if n == 1 else "s")
+            tr = self.song.tracks[orig]
+            name = ""
+            for o, _t, dn in self.visible_tracks():
+                if o == orig:
+                    name = dn
+            n = len(tr.notes)
+            parts = [speech.clean_text(name or "Track"), GM_INSTRUMENTS[tr.program], "%d note%s" % (n, "" if n == 1 else "s")]
+            if tr.mute:
+                parts.append("muted")
+            if tr.solo:
+                parts.append("solo")
+            if orig == self._rec_armed:
+                parts.append("record armed")
+            return ", ".join(parts)
+        except Exception:
+            return ""
+
+    def _speech_track_selected(self):
+        t = self._track_phrase()
+        if t:
+            _say(t)
+
+    def _speech_keys(self):
+        """F1 with speech on: the keys that work here."""
+        try:
+            f = self.root.focus_get()
+        except Exception:
+            f = None
+        if f is None or f.winfo_toplevel() is self.root:
+            _say("Keys. F10 opens the menus. F6 moves to the next area, and Shift F6 to the one before: playback buttons, score tools, score, tracks and mixer. "
+                 "Control K finds any command: type a few letters, press Down to hear the choices, Enter runs the one you are on. "
+                 "Control Tab goes to the next tab, Control Shift Tab to the one before. Space plays and stops. "
+                 "Alt Up says where you are. Alt Right reads the hint. Alt Down reads all the text in the window. "
+                 "Escape stops the voice. %s turns speech off." % self._speech_key_name())
+        else:
+            _say("Keys in this window. Tab and Shift Tab move between the controls. Escape closes the window, or presses Cancel. Enter presses OK. "
+                 "Control Tab changes tab. Alt Up says where you are. Alt Right reads the hint. Alt Down reads all the text.")
+
+    def _commands(self):
+        """Every command of the menus (and the buttons of the playback row) as {name, path, accel, run}."""
+        out = []
+
+        def walk(menu, path):
+            for kind, label, payload, accel, _tip in getattr(menu, "_items", []):
+                if kind == "separator":
+                    continue
+                name = speech.clean_text(str(label or "").split("\t")[0]).lstrip("\u2713 ").strip()
+                if not name:
+                    continue
+                if kind == "cascade":
+                    walk(payload, path + [name])
+                    continue
+                if kind == "command":
+                    run = payload
+                elif kind == "radio":
+                    def run(value=payload[0], var=payload[1], cmd=payload[2]):
+                        var.set(value)
+                        if cmd:
+                            cmd()
+                else:
+                    continue
+                if run:
+                    out.append({"name": name, "path": ", ".join(path), "accel": accel or "", "run": run})
+
+        mb = getattr(self, "_menubar", None)
+        for menu, _lbl, mname in (getattr(mb, "_items", []) if mb is not None else []):
+            walk(menu, [speech.clean_text(mname) + " menu"])
+        tb = getattr(self, "_toolbar", None)
+        if tb is not None:
+            try:
+                for w in tb.winfo_children():
+                    if w.winfo_class() in ("Button", "Checkbutton") and str(w.cget("state")) != "disabled":
+                        nm = speech._label_text(w)
+                        if nm:
+                            out.append({"name": nm, "path": "playback buttons", "accel": "", "run": w.invoke})
+            except Exception:
+                pass
+        return out
+
+    def _command_palette(self, event=None):
+        """Ctrl+K: type part of a command's name, hear the matches, Enter runs one."""
+        old = getattr(self, "_palette", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                old.focus_force()
+                return "break"
+        except Exception:
+            pass
+        cmds = self._commands()
+        try:
+            prev = self.root.focus_get()
+        except Exception:
+            prev = None
+        BG, FG = "#0d1117", "#f0f6fc"
+        dlg = tk.Toplevel(self.root)
+        self._palette = dlg
+        dlg.title("Find a command")
+        dlg.configure(bg=BG)
+        tk.Label(dlg, text="Find a command", bg=BG, fg="#58a6ff", font=("TkDefaultFont", 11, "bold")).pack(padx=16, pady=(14, 2), anchor="w")
+        var = tk.StringVar()
+        ent = tk.Entry(dlg, textvariable=var, width=52)
+        ent.pack(padx=16, pady=2)
+        tk.Label(dlg, text="Type part of a command name. Down and Up choose one, Enter runs it, Escape closes.",
+                 bg=BG, fg="#8b949e", font=("TkDefaultFont", 8)).pack(padx=16, anchor="w")
+        lb = tk.Listbox(dlg, height=12, width=60, exportselection=False, takefocus=0, bg="#161b22", fg=FG,
+                        selectbackground="#1f6feb", activestyle="none")
+        lb.pack(padx=16, pady=(4, 14), fill=tk.BOTH, expand=True)
+        shown = []
+        job = [None]
+
+        def refill(*_):
+            shown[:] = speech.filter_commands(cmds, var.get())
+            lb.delete(0, "end")
+            for c in shown:
+                lb.insert("end", speech.command_label(c))
+            if shown:
+                lb.selection_set(0)
+                lb.activate(0)
+
+        def count_said():
+            n = len(shown)
+            _say("%d match%s. %s" % (n, "" if n == 1 else "es", speech.command_phrase(shown[0]) if shown else ""))
+
+        def typed(*_):
+            refill()
+            try:
+                if job[0]:
+                    dlg.after_cancel(job[0])
+                job[0] = dlg.after(450, count_said)
+            except Exception:
+                pass
+
+        def move(d):
+            if not shown:
+                _say("No matches")
+                return "break"
+            sel = lb.curselection()
+            i = ((sel[0] if sel else 0) + d) % len(shown)
+            lb.selection_clear(0, "end")
+            lb.selection_set(i)
+            lb.activate(i)
+            lb.see(i)
+            _say(speech.command_phrase(shown[i]))
+            return "break"
+
+        def close(*_):
+            try:
+                _SPEAKER.stop()
+                dlg.destroy()
+            except Exception:
+                pass
+            try:
+                if prev is not None and prev.winfo_exists():
+                    prev.focus_set()
+            except Exception:
+                pass
+            return "break"
+
+        def run(*_):
+            sel = lb.curselection()
+            if not sel:
+                return "break"
+            c = shown[sel[0]]
+            close()
+            self.root.after(80, c["run"])
+            return "break"
+
+        refill()
+        var.trace_add("write", typed)
+        ent.bind("<Down>", lambda e: move(1))
+        ent.bind("<Up>", lambda e: move(-1))
+        ent.bind("<Return>", run)
+        ent.bind("<KP_Enter>", run)
+        dlg.bind("<Escape>", close)
+        dlg.protocol("WM_DELETE_WINDOW", close)
+        dlg._palette_api = {"var": var, "lb": lb, "shown": shown, "move": move, "run": run, "close": close}
+        ent.focus_set()
+        return "break"
 
     def _speech_dialog(self):
         old = getattr(self, "_speech_win", None)

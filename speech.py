@@ -348,6 +348,23 @@ def _cget(w, opt, default=""):
         return default
 
 
+_SYMBOL_NAMES = {"\u23ee": "Rewind to start", "\u25c0\u25c0": "Back one measure", "\u25b6\u25b6": "Forward one measure"}
+
+
+def spoken_name(text):
+    """A button's text as it is best said: a picture-only button gets a name; a leading picture or sign is dropped ("+ Track" is "Add Track")."""
+    t = clean_text(text).replace("\ufe0f", "").strip()
+    if t in _SYMBOL_NAMES:
+        return _SYMBOL_NAMES[t]
+    if t.startswith("+"):
+        rest = t.lstrip("+ ").strip()
+        return ("Add " + rest) if rest else "Add"
+    i = 0
+    while i < len(t) and not t[i].isalnum() and t[i] not in "([":
+        i += 1
+    return t[i:] if i < len(t) else t
+
+
 def _label_text(w):
     t = _cget(w, "text")
     var = str(_cget(w, "textvariable"))
@@ -356,7 +373,36 @@ def _label_text(w):
             t = w.getvar(var)
         except Exception:
             pass
-    return clean_text(t)
+    return spoken_name(t)
+
+
+def command_label(c):
+    """The line shown (and read) for a command in the Find a command list."""
+    return c["name"] + ("  \u2013  " + c["path"] if c.get("path") else "")
+
+
+def command_phrase(c):
+    """What is said when a command is reached in the Find a command list: its name, where it is, and its key."""
+    parts = [c["name"]]
+    if c.get("path"):
+        parts.append("in " + c["path"])
+    k = speakable_key(c.get("accel"))
+    if k:
+        parts.append(k)
+    return ", ".join(parts)
+
+
+def filter_commands(cmds, query, limit=80):
+    """The commands that contain every word typed (in the name or where it is), names that start with the first word first."""
+    words = [w for w in str(query or "").lower().split() if w]
+    hits = []
+    for n, c in enumerate(cmds):
+        hay = (c["name"] + " " + c.get("path", "")).lower()
+        if all(w in hay for w in words):
+            first = 0 if (words and c["name"].lower().startswith(words[0])) else 1
+            hits.append((first, n, c))
+    hits.sort(key=lambda h: (h[0], h[1]))
+    return [h[2] for h in hits[:limit]]
 
 
 def label_for(w):
@@ -423,7 +469,7 @@ def describe_widget(w):
             if sel:
                 state += ", " + clean_text(w.get(sel[0])) + " selected"
         elif cls in ("Scale", "TScale"):
-            state = clean_text(w.get())
+            state = clean_text(str(w.get()))   # v22ze-381: a slider at 0 says 0
         elif cls == "TNotebook":
             tabs = w.tabs()
             cur = w.index(w.select())

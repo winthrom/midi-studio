@@ -922,3 +922,15 @@ temporary .wav (`--output_file`), then the player plays it; `terminate()` stops 
 (clamped 0.5..2.0; 140 is the voice's own pace).  Pitch, gap, volume and the eSpeak voice name do not apply to Piper.  Players: paplay, pw-play, aplay, play (Linux), afplay (macOS), PowerShell SoundPlayer (Windows).
 Tested on EndeavourOS only (`yay -S piper-tts-bin`; voice `en_US-lessac-medium` downloaded from huggingface.co/rhasspy/piper-voices; 0.24 s for "File menu." on the maintainer's machine).  **Not yet done:** installing Piper on
 Kubuntu, Windows and macOS (the Windows idea: a download step like LilyPond's, pinned checksums); the macOS and Windows players are untested.  Voice licences differ: check each before recommending one.
+\n
+### Keys for the main window (v22ze-381, 2026-12-19)
+
+Few keys, because a person who cannot see the screen has to remember them: **F10** menus (existing), **F6 / Shift+F6** next / previous area, **Ctrl+K** find any command, **Ctrl+Tab / Ctrl+Shift+Tab** next / previous tab,
+**F1** (speech on) reads the keys that work here, **Alt+Up** where am I (existing).  `_regions()` lists the areas F6 visits (playback buttons, score tools notebook `ScoreView._tool_nb`, score canvas, track list, mixer) that are on screen;
+the area that holds the keyboard is found by walking up from the focused widget, so F6 after a Tab or a click continues from where the keyboard is.  The menu bar is not an F6 area: F10 is its key.  `_ctrl_tab` uses the notebook that
+holds the keyboard, else the first visible one in the window; `_say` gives "<tab>, tab 2 of 5".  `_commands()` walks `TkMenuBar._items` / `TkPopupMenu._items` (and the toolbar buttons), so a command added to a menu is found by
+Ctrl+K without any further work; `speech.filter_commands` keeps the commands that contain every typed word (names that start with the first word first).  The Find a command window is an ordinary Toplevel, so the window-opening
+announcement applies (title, instructions, the text box).  Space no longer presses a focused button AND plays (`_key_is_for_control` in the root bindings; also Left / Right / Home while typing in a box or using a notebook or slider).
+Choosing a track says its name, instrument, number of notes and muted / solo / armed (`_speech_track_selected`).  Button names: `speech.spoken_name` drops a leading picture and names the picture-only buttons ("Rewind to start").
+A slider at 0 now says "slider, 0" (`clean_text(0)` was empty).  **Not yet done:** note-by-note reading and editing in the Score (the next big piece); F6 inside floated panes and other windows (F6 does nothing outside the main window); the tab keys do not work on the Score's note area.
+Real-window behaviour of these keys is checked by stand-in tests only; the first run on a real desktop is the maintainer's.
