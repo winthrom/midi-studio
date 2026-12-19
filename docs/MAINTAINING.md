@@ -950,3 +950,9 @@ The Windows test for Piper compares paths with `os.path.normcase` (Windows repor
 Build 381 bound `<Control-ISO_Left_Tab>` (the name Linux gives to Shift+Tab); Windows and macOS do not know it, so `MidisoftStudio.__init__` raised `TclError: bad event type or keysym` and the program did not start there.
 Only `tests/test_lyrics_edit.py` builds the real window, which is how CI found it; the stand-in tests of 381 could not.  **Rule:** any key bound in `__init__` goes through `_safe_bind` unless it is a name every system has
 (`Control-Tab`, `Control-Shift-Tab`, `F6`, `Control-k` are fine; `ISO_*`, `KP_*` and other X11 names are not).  `tests/test_safe_bind_383.py` checks the helper and that no `ISO_` name is bound outside it.
+
+### Enter on buttons, and choices said aloud (v22ze-384, 2026-12-19)
+
+Tk buttons answer only Space.  `_enter_presses_button` is bound to the classes `Button` and `TButton` for Return and KP_Enter (returns "break", so a window's own Return binding for its OK button does not also run): Enter
+presses the button that has the keyboard, in every window including Tk's own message boxes.  `_speaking_box` (used by `_wrap_message_boxes`) says title, words, then `speech.box_phrase`: the choices, which is selected and how
+to choose.  A small window with 2 to 5 buttons and nothing to type (`speech.choice_buttons`) says "Choices: ..." after its first control, and its keyboard starts on the button Enter would have pressed (`_dialog_buttons`).

@@ -231,10 +231,9 @@ if not getattr(messagebox.showerror, "_speaks", False): bad("message boxes are n
 for nm in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel", "askyesnocancel", "askretrycancel", "askquestion"):
     if not getattr(getattr(messagebox, nm), "_speaks", False): bad(nm + " is not wrapped")
 sp.s["on"] = True
-f = messagebox.showinfo
-f.__kwdefaults__["_f"] = lambda t, m, **k: "shown"
+f = gui._speaking_box("showinfo", lambda t, m, **k: "shown")   # v22ze-384: the box factory; the words now end with the choices
 if f("Title", "A message\nwith lines") != "shown": bad("the box must still be shown")
-if heard(8)[-1] != "Title. A message with lines": bad("message box text: %r" % said)
+if heard(8)[-1] != "Title. A message with lines. Press Enter for OK.": bad("message box text: %r" % said)
 print("OK")
 """
 

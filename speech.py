@@ -405,6 +405,41 @@ def filter_commands(cmds, query, limit=80):
     return [h[2] for h in hits[:limit]]
 
 
+_BOX_CHOICES = {"showinfo": ("OK",), "showwarning": ("OK",), "showerror": ("OK",), "askyesno": ("Yes", "No"), "askquestion": ("Yes", "No"),
+                "askokcancel": ("OK", "Cancel"), "askretrycancel": ("Retry", "Cancel"), "askyesnocancel": ("Yes", "No", "Cancel")}
+
+
+def box_phrase(kind, default=None):
+    """v22ze-384: what to add after a message box's words: the choices, which one is selected, and how to choose."""
+    names = _BOX_CHOICES.get(kind)
+    if not names:
+        return ""
+    if len(names) == 1:
+        return "Press Enter for %s." % names[0]
+    d = names[0]
+    for n in names:
+        if str(default or "").lower() == n.lower():
+            d = n
+    return "Choices: %s. %s is selected. Tab moves to the next choice and Enter chooses." % (", ".join(names), d)
+
+
+def choice_buttons(win):
+    """The names of the buttons of a small window that is a plain choice (2 to 5 buttons, nothing to type or pick from), else []."""
+    names = []
+    for c in walk(win):
+        try:
+            cls = c.winfo_class()
+            if cls in ("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox", "Listbox", "Treeview", "Scale", "TScale"):
+                return []
+            if cls in ("Button", "TButton") and c.winfo_viewable() and str(_cget(c, "state")) != "disabled":
+                n = _label_text(c)
+                if n:
+                    names.append(n)
+        except Exception:
+            continue
+    return names if 2 <= len(names) <= 5 else []
+
+
 def label_for(w):
     """The name of a box that has none of its own: the label beside it (same grid row, to its left) or just before it."""
     try:

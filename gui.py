@@ -29,6 +29,16 @@ def _say(text, interrupt=True):
         return False
 
 
+def _speaking_box(name, f):
+    """v22ze-384: a message box function that first says its title, its words, its choices and which one is selected."""
+    def _w(title=None, message=None, *a, **k):
+        _say(". ".join(x for x in (str(title or ""), str(message or ""), speech.box_phrase(name, k.get("default"))) if x))
+        return f(title, message, *a, **k)
+
+    _w._speaks = True
+    return _w
+
+
 def _wrap_message_boxes():
     """v22ze-375: every message box and question is read aloud (when speech is on) before it is shown."""
     for _n in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel", "askyesnocancel", "askretrycancel", "askquestion"):
@@ -36,12 +46,7 @@ def _wrap_message_boxes():
         if _f is None or getattr(_f, "_speaks", False):
             continue
 
-        def _w(title=None, message=None, *a, _f=_f, **k):
-            _say(". ".join(x for x in (str(title or ""), str(message or "")) if x))
-            return _f(title, message, *a, **k)
-
-        _w._speaks = True
-        setattr(messagebox, _n, _w)
+        setattr(messagebox, _n, _speaking_box(_n, _f))
 
 _APP_ROOT = [None]  # the main window, set when the app starts
 _orig_toplevel_init = tk.Toplevel.__init__ if isinstance(tk.Toplevel, type) else None
@@ -54,6 +59,12 @@ def _safe_bind(bind, seq, fn):
         return True
     except tk.TclError:
         return False
+
+
+def _enter_presses_button(e):
+    """v22ze-384: Enter on a button that has the keyboard presses it (Tk buttons answer only Space)."""
+    _press(e.widget)
+    return "break"
 
 
 _TYPING_CLASSES = frozenset(("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox"))
@@ -655,6 +666,15 @@ def _speech_window_ready(win):
                     ctl.focus_set()
                 except Exception:
                     pass
+        choices = speech.choice_buttons(win) if type(win) is tk.Toplevel else []
+        if choices and ctl is not None and ctl.winfo_class() in ("Button", "TButton"):
+            ret = _dialog_buttons(win)[1]   # v22ze-384: the keyboard starts on the button that Enter would have pressed
+            if ret is not None and ret is not ctl:
+                try:
+                    ret.focus_set()
+                    ctl = ret
+                except Exception:
+                    pass
         win._speech_spoke = True
         parts = [title + " window"]
         if body:
@@ -666,6 +686,8 @@ def _speech_window_ready(win):
                 h = _hint_for_widget(ctl)
                 d += (". " + h) if h else ""
             parts.append(d)
+        if choices:
+            parts.append("Choices: %s. Tab moves between them and Enter chooses the one you are on" % ", ".join(choices))
         _say(". ".join(p for p in parts if p))
     except Exception:
         pass
@@ -21387,6 +21409,9 @@ class MidisoftStudio:
         # v22ze-383: ISO_Left_Tab is a Linux-only key name (Windows and macOS refuse it); a name the system does not know is skipped
         for _seq, _st in (("<Control-Tab>", 1), ("<Control-Shift-Tab>", -1), ("<Control-ISO_Left_Tab>", -1)):
             _safe_bind(root.bind_all, _seq, lambda e, st=_st: self._ctrl_tab(e, st))
+        for _cls in ("Button", "TButton"):   # v22ze-384: Enter presses the button that has the keyboard, in every window
+            for _seq in ("<Return>", "<KP_Enter>"):
+                _safe_bind(lambda s, f, c=_cls: root.bind_class(c, s, f), _seq, _enter_presses_button)
         # Esc or a tap on Ctrl stops the voice at once (as in screen readers); add="+" leaves what the key normally does alone
         root.bind_all("<Escape>", lambda e: _SPEAKER.stop(), add="+")
         for _k in ("Control_L", "Control_R"):
