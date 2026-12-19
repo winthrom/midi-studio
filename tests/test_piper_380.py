@@ -58,7 +58,7 @@ def test_only_piper_tts_is_looked_for_on_the_path(tmp_path):
     assert speech.find_piper(plain) is None          # a plain "piper" may be a mouse-settings program
     other = tmp_path / "b2"; other.mkdir()
     f = other / ("piper-tts" + (".bat" if os.name == "nt" else "")); f.write_text("echo"); f.chmod(f.stat().st_mode | stat.S_IEXEC)
-    assert speech.find_piper(str(other)) == str(f)
+    assert os.path.normcase(speech.find_piper(str(other))) == os.path.normcase(str(f))   # Windows says .BAT
 
 
 def test_command_uses_voice_and_speed(tmp_path, monkeypatch):
@@ -82,7 +82,8 @@ def test_piper_goes_first_only_with_program_voice_and_player(tmp_path, monkeypat
     f = bindir / ("piper-tts" + (".bat" if os.name == "nt" else "")); f.write_text("echo"); f.chmod(f.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(speech, "player_command", lambda wav, path=None: ["play", wav])
     sp = speech.Speaker({}, path=str(bindir))
-    assert sp.engines(refresh=True)[0] == ("piper", str(f))
+    first = sp.engines(refresh=True)[0]
+    assert first[0] == "piper" and os.path.normcase(first[1]) == os.path.normcase(str(f))
     monkeypatch.setattr(speech, "player_command", lambda wav, path=None: None)
     assert all(e[0] != "piper" for e in sp.engines(refresh=True))
     monkeypatch.setattr(speech, "player_command", lambda wav, path=None: ["play", wav])

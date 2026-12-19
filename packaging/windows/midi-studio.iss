@@ -30,6 +30,8 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "I
 [Files]
 Source: "..\..\dist\windows\MIDI-Studio\*"; DestDir: "{app}"; Excludes: "MIDI-Studio-selftest.exe"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\..\docs\MIDI-Studio-User-Guide.pdf"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\docs\MIDI-Studio-User-Guide.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\docs\MIDI-Studio-User-Guide.docx"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\MIDI Studio"; Filename: "{app}\MIDI-Studio.exe"

@@ -64,5 +64,21 @@ def main():
                    margin={"top": "0.75in", "bottom": "0.8in", "left": "0.8in", "right": "0.8in"})
             b.close()
     print("Wrote", out)
+    # v22ze-382: the same words as a plain text file and a Word file (for braille readers and screen readers), and a list of checksums
+    import hashlib
+    for fmt, ext, extra in (("plain", "txt", ["-s", "--columns=78"]), ("docx", "docx", ["-M", "lang=en-US"])):
+        o = os.path.join(root, "docs", "MIDI-Studio-User-Guide." + ext)
+        subprocess.run(["pandoc", "-f", "markdown", "-t", fmt] + extra + [src, "-o", o], check=True)
+        print("Wrote", o)
+    lines = []
+    for ext in ("pdf", "txt", "docx"):
+        p = os.path.join(root, "docs", "MIDI-Studio-User-Guide." + ext)
+        data = open(p, "rb").read()
+        if ext == "txt":
+            data = data.replace(b"\r\n", b"\n")   # the same sum on every system
+        lines.append("%s  MIDI-Studio-User-Guide.%s" % (hashlib.sha256(data).hexdigest(), ext))
+    open(os.path.join(root, "docs", "GUIDE-CHECKSUMS.txt"), "w", encoding="utf-8", newline="\n").write(
+        "SHA-256 checksums of the User Guide files (the text file is counted with plain line ends).\n" + "\n".join(lines) + "\n")
+    print("Wrote the checksums")
 
 main()

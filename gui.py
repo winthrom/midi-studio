@@ -846,6 +846,8 @@ _MENU_ITEM_HELP = {   # v22ze-372: one line for each item in the drop-down menus
     "Quantization": "Choose the grid size for the score.",
     "Grace Cleanup": "Whether to delete extremely short notes. It starts Off, because it deletes notes.",
     "User Guide (PDF)": "Open the User Guide.",
+    "User Guide (text)": "Open the User Guide as a plain text file, for braille readers and screen readers.",
+    "User Guide (Word)": "Open the User Guide as a Word file, for braille readers and screen readers.",
     "Where do I find…?": "Type a word such as speed or print and it tells you which menu has it.",
     "Send a Problem Report…": "Prepare a problem report to send to the author.",
     "Tester Log": "Choose whether the program keeps a log of what you use, on this computer only.",
@@ -21712,6 +21714,8 @@ class MidisoftStudio:
 
 
         hm.add_command(label="User Guide (PDF)",command=self._open_user_guide)   # v22ze-197
+        hm.add_command(label="User Guide (text)",command=lambda: self._open_guide_file("txt"))   # v22ze-382
+        hm.add_command(label="User Guide (Word)",command=lambda: self._open_guide_file("docx"))
         hm.add_command(label="Where do I find…?",command=self._where_dialog)   # v22ze-209
         hm.add_command(label="Send a Problem Report…",command=self._problem_report)   # v22ze-210
         tlm=TkPopupMenu(hm,tearoff=0); hm.add_cascade(label="Tester Log",menu=tlm)
@@ -28678,6 +28682,46 @@ class MidisoftStudio:
             return dst
         except Exception:
             return path
+
+    def _open_guide_file(self, ext):
+        """v22ze-382: Help > User Guide (text) / (Word): the file next to the program, else the copy on the project's web page.  Returns "file", "online" or "none"."""
+        import subprocess, webbrowser
+        name = "MIDI-Studio-User-Guide." + ext
+        here = os.path.dirname(os.path.abspath(__file__))
+        dirs = []
+        if getattr(sys, "frozen", False):
+            dirs.append(os.path.dirname(sys.executable))
+        if getattr(sys, "_MEIPASS", None):
+            dirs.append(sys._MEIPASS)
+        dirs += [here, os.path.join(here, "docs"), os.path.join(os.path.dirname(here), "docs")]
+        path = next((os.path.join(d, name) for d in dirs if os.path.isfile(os.path.join(d, name))), None)
+        kind = "Word" if ext == "docx" else "text"
+        res = "none"
+        try:
+            if path:
+                if sys.platform == "win32":
+                    os.startfile(path)
+                else:
+                    env = dict(os.environ)
+                    for k in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "QT_PLUGIN_PATH"):
+                        env.pop(k, None) if env.get("APPDIR") else None
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                res = "file"
+            else:
+                webbrowser.open("https://github.com/winthrom/midi-studio/raw/main/docs/" + name)
+                res = "online"
+        except Exception:
+            res = "none"
+        _say({"file": "Opening the User Guide as a %s file." % kind,
+              "online": "Opening the %s User Guide from the project's web page." % kind,
+              "none": "I could not open the %s User Guide." % kind}[res])
+        if res == "none":
+            try:
+                messagebox.showinfo("Help", "I could not open the User Guide (%s in the docs folder)." % name, parent=self.root)
+            except Exception:
+                pass
+        return res
 
     def _open_user_guide(self, anchor=None):
         # v22ze-197: Help > User Guide - the PDF next to the program, else the online copy

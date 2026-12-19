@@ -1,0 +1,4 @@
+SHA-256 checksums of the User Guide files (the text file is counted with plain line ends).
+c017aae582b470c5b47ddb50c6e48571f9e389102e93c4f4da5348051adc0a41  MIDI-Studio-User-Guide.pdf
+e3531e2322fc7b87291728f8ba55a5c547ceb00be66dbc107a2015816186ec9b  MIDI-Studio-User-Guide.txt
+eae9bc24c17dea0bcfd96b68804b19670e5e3eae778dd28cd90796dcfab31a8d  MIDI-Studio-User-Guide.docx

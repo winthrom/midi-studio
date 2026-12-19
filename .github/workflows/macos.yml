@@ -49,6 +49,7 @@ jobs:
           mkdir -p stage/MIDI-Studio
           ditto dist/macos/MIDI-Studio.app stage/MIDI-Studio/MIDI-Studio.app
           cp docs/MIDI-Studio-User-Guide.pdf stage/MIDI-Studio/
+          cp docs/MIDI-Studio-User-Guide.txt docs/MIDI-Studio-User-Guide.docx stage/MIDI-Studio/ || true
           cat > "stage/MIDI-Studio/START HERE.txt" <<'TXT'
           MIDI Studio for Mac (Apple Silicon: M1 or newer) - EXPERIMENTAL
 

@@ -59,6 +59,7 @@ jobs:
           - **Linux (64-bit):** [MIDI-Studio-x86_64.AppImage]($BASE/MIDI-Studio-x86_64.AppImage)
           - **Linux menu entry (optional):** [install-linux.sh]($BASE/install-linux.sh) and [uninstall-linux.sh]($BASE/uninstall-linux.sh); run it with: bash install-linux.sh
           - **User Guide (PDF):** [MIDI-Studio-User-Guide.pdf]($BASE/MIDI-Studio-User-Guide.pdf)
+          - **User Guide for braille and screen readers:** [text]($BASE/MIDI-Studio-User-Guide.txt) or [Word]($BASE/MIDI-Studio-User-Guide.docx); [checksums]($BASE/GUIDE-CHECKSUMS.txt)
           $MACLINE
 
           **What is new in 0.4.2**
@@ -86,4 +87,4 @@ jobs:
             --title "MIDI Studio $GITHUB_REF_NAME" \
             --notes-file notes.md \
             dl/MIDI-Studio-Setup.exe dl/MIDI-Studio-windows-x64.zip dl/MIDI-Studio-x86_64.AppImage $MACFILE \
-            docs/MIDI-Studio-User-Guide.pdf packaging/linux/install-linux.sh packaging/linux/uninstall-linux.sh
+            docs/MIDI-Studio-User-Guide.pdf docs/MIDI-Studio-User-Guide.txt docs/MIDI-Studio-User-Guide.docx docs/GUIDE-CHECKSUMS.txt packaging/linux/install-linux.sh packaging/linux/uninstall-linux.sh

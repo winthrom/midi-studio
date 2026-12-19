@@ -1,14 +1,17 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v381
+subtitle: For MIDI Studio 0.4.3-dev v382
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
+
+If you use the program with the keyboard, by ear or with a braille reader, begin with [Start here](#start-here-using-the-program-without-the-screen).
 
 ## Contents
 
 Click a line to jump to it.
 
+- [Start here: using the program without the screen](#start-here-using-the-program-without-the-screen)
 - [1. What this program does](#what-this-program-does)
 - [2. Getting the program](#getting-the-program)
     - [Windows 10 or 11 (64-bit)](#windows-10-or-11-64-bit)
@@ -52,6 +55,52 @@ Click a line to jump to it.
 - [Words used in this guide](#words-used-in-this-guide)
 - [Index](#index)
 - [Afterword: About MIDI files](#afterword-about-midi-files)
+
+# Start here: using the program without the screen
+
+This page is for anyone who uses MIDI Studio with the keyboard, by ear, or with a braille reader. Everything on it works without the mouse.
+
+## Turn the voice on
+
+Press **Alt+A** (Windows and Linux) or **Ctrl+Shift+A** (all systems, and the only one on a Mac). The program says that speech is on. It is off every time the program starts. To have it on from the start, open **Setup ▸ Speech…** and tick *Start with speech on*, or start the program with `--speech`. The voice comes from software already on the computer. **Setup ▸ Speech…** also sets the speed, and the smoother Piper voice is used when Piper and a voice file are installed.
+
+## The few keys to remember
+
+- **F10** opens the menus. Left and Right move between menus, Up and Down between items, **Enter** chooses, **Esc** closes. Each item is read as you reach it.
+- **F6** moves to the next area of the main window: the playback buttons, the score tools, the score, the track list and the mixer. **Shift+F6** moves back. Each area says its name.
+- **Ctrl+K** opens *Find a command*. Type a few letters of a command's name, press **Down** to hear the matches, and press **Enter** to run the one you are on. Every menu item can be found this way, so it is the key to use when you cannot remember another.
+- **Ctrl+Tab** goes to the next tab and **Ctrl+Shift+Tab** to the one before. The tab's name is said.
+- **Alt+Up** says where you are. **Alt+Right** reads the hint for the control you are on. **Alt+Down** reads all the text in the window.
+- **Esc** stops the voice. In a window it also closes the window, or presses Cancel.
+- **F1** reads the keys that work where you are, when speech is on.
+- **Space** plays and stops the music.
+
+## How this guide is organised
+
+The guide has twelve numbered sections, then a list of the words it uses, an index, and an afterword about MIDI files. Every section and sub-section title is a real heading, so the "next heading" command of a screen reader, or the heading keys of a braille reader, jump from one title to the next.
+
+## Where to find things
+
+- Section 1, *What this program does*: what the program is for.
+- Section 2, *Getting the program*: downloading, installing and removing it.
+- Section 3, *Your first five minutes*: opening a file and hearing it.
+- Section 4, *The main window*: the buttons, the menus and the track list.
+- Section 5, *Four ways of looking at the music*: the Score, the piano roll, the list, and the words.
+- Section 6, *Setting the speed, time, key and title*.
+- Section 7, *Making a score easier to read*: tidying notes and chords.
+- Section 8, *Playing: hands, fingers and marks*.
+- Section 9, *Printing a score*.
+- Section 10, *Something not working?*
+- Section 11, *Telling me about a problem*.
+- Section 12, *Names, trademarks and what has been tested*.
+
+## Which file to use
+
+The guide comes as a PDF, a plain text file and a Word file, all with the same words. The text and Word files are for braille readers and screen readers. **Help ▸ User Guide (text)** and **Help ▸ User Guide (Word)** open them; in *Find a command* (Ctrl+K) type *guide*. The PDF is best for printing. All three are also on the download page, with a list of checksums (`GUIDE-CHECKSUMS.txt`) so that anyone can check that a file is the one we published and has not been changed.
+
+## What cannot yet be done by keyboard and ear
+
+The menus, the windows and the main window can be used by keyboard and ear. Choosing and changing single notes in the Score still needs the mouse. Reading a measure aloud and moving from note to note by key are planned next.
 
 # 1. What this program does
 
@@ -226,6 +275,7 @@ Most windows that ask you to choose something have a **Help** button (or press *
 **Help**
 
 - **User Guide (PDF)** opens this guide (Portable Document Format, PDF).
+- **User Guide (text)** and **User Guide (Word)** open the same guide as a plain text file or a Word file, for braille readers and screen readers.
 - **Where do I find…?** Type a word such as *speed*, *print*, *fingering* or *title* and it tells you which menu has it. Press **Enter**, or double-click a line, to open this User Guide at that topic. The topics it knows are the ones in the **Index** at the end of this guide. (In a web browser's PDF viewer it jumps to the section; another PDF program may open at the first page, and the Contents at the top of this guide will take you there.)
 - **Send a Problem Report…** and **Tester Log**: see section 11.
 - **Check for Updates…** looks on the project's GitHub page for a newer version and tells you; it never installs anything by itself. **Update check at startup ▸ On / Off** chooses whether the program looks once a day.

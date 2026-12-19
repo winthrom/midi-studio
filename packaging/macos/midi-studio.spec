@@ -18,9 +18,10 @@ for sub in ("lib", "sound"):
         print("midi-studio.spec: bundling", sub + "/")
     else:
         print("midi-studio.spec: no payload", sub + "/ (system one will be used)")
-GUIDE = os.path.join(ROOT, "docs", "MIDI-Studio-User-Guide.pdf")
-if os.path.isfile(GUIDE):
-    datas.append((GUIDE, "."))
+for _ext in ("pdf", "txt", "docx"):   # v22ze-382: the text and Word guides too
+    GUIDE = os.path.join(ROOT, "docs", "MIDI-Studio-User-Guide." + _ext)
+    if os.path.isfile(GUIDE):
+        datas.append((GUIDE, "."))
 
 # v22ze-264: the Lions emblem is bundled only when the official build has written lions_emblem.png
 EMBLEM = os.path.join(ROOT, "lions_emblem.png")

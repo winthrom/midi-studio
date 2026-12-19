@@ -934,3 +934,13 @@ announcement applies (title, instructions, the text box).  Space no longer press
 Choosing a track says its name, instrument, number of notes and muted / solo / armed (`_speech_track_selected`).  Button names: `speech.spoken_name` drops a leading picture and names the picture-only buttons ("Rewind to start").
 A slider at 0 now says "slider, 0" (`clean_text(0)` was empty).  **Not yet done:** note-by-note reading and editing in the Score (the next big piece); F6 inside floated panes and other windows (F6 does nothing outside the main window); the tab keys do not work on the Score's note area.
 Real-window behaviour of these keys is checked by stand-in tests only; the first run on a real desktop is the maintainer's.
+
+### The guide for braille readers and screen readers (v22ze-382, 2026-12-19)
+
+`docs/dev/build_user_guide.py` now writes three files from `USER_GUIDE.md` (the PDF, `MIDI-Studio-User-Guide.txt` via `pandoc -t plain`, `MIDI-Studio-User-Guide.docx` via `pandoc -t docx`) and
+`docs/GUIDE-CHECKSUMS.txt` (SHA-256 of the three; the text file is hashed with plain line ends so every system gets the same sum).  Run it after editing the guide and commit all four.  The docx is deliberately **not locked**
+(Word's protection is a courtesy that anyone can remove and can get in the way of reading software) and the Help items are **always visible**, not only with speech on (a braille-only user may never turn speech on).
+Keep the guide friendly to the plain and Word versions: real headings (they are the navigation), no information only in a picture, and few tables.  The guide opens with *Start here: using the program without the screen*
+(the keys, how the guide is organised, which file to use); keep its key list in step with the real keys.  `_open_guide_file(ext)` opens the file next to the program, else the copy on the project's web page.
+The files travel with every package (stage_app.sh, the Windows installer and zip, the macOS bundle and zip, the release and dev-build uploads).
+The Windows test for Piper compares paths with `os.path.normcase` (Windows reports the extension as `.BAT`).

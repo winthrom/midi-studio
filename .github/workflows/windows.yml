@@ -59,6 +59,7 @@ jobs:
           Copy-Item -Recurse dist/windows/MIDI-Studio $stage
           Remove-Item "$stage/MIDI-Studio-selftest.exe"
           Copy-Item docs/MIDI-Studio-User-Guide.pdf $stage
+          Get-ChildItem docs/MIDI-Studio-User-Guide.txt, docs/MIDI-Studio-User-Guide.docx -ErrorAction SilentlyContinue | Copy-Item -Destination $stage
           $lines = @(
             "MIDI Studio - START HERE",
             "",
@@ -157,4 +158,4 @@ jobs:
             gh release edit dev-build --repo "$GITHUB_REPOSITORY" --prerelease --title "Development build (rolling, untested)" --notes "$NOTES"
           fi
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/dev-build" -f sha="$GITHUB_SHA" -F force=true || true
-          gh release upload dev-build dl/MIDI-Studio-Setup.exe dl/MIDI-Studio-windows-x64.zip docs/MIDI-Studio-User-Guide.pdf --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload dev-build dl/MIDI-Studio-Setup.exe dl/MIDI-Studio-windows-x64.zip docs/MIDI-Studio-User-Guide.pdf docs/MIDI-Studio-User-Guide.txt docs/MIDI-Studio-User-Guide.docx docs/GUIDE-CHECKSUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
