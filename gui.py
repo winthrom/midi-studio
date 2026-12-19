@@ -72,6 +72,8 @@ def _toplevel_init_stay_on_top(self, master=None, *args, **kw):
         self.bind("<Map>", lambda e, s=self: _speech_window_mapped(e, s), add="+")
         self.bind("<Destroy>", lambda e, s=self: _speech_window_destroyed(e, s), add="+")
         self.bind("<Alt-Right>", _speech_read_hint)
+        self.bind("<Alt-Down>", _speech_read_window)   # v22ze-377
+        self.bind("<Alt-Up>", _speech_where)
     except Exception:
         pass
 
@@ -426,7 +428,7 @@ _wrap_message_boxes()   # v22ze-375: outermost, so what is said is what the pers
 
 
 # ── v22ze-376: windows and controls, for the ear (and Esc / Enter for the keyboard) ──────────────────────────────
-_SPEECH_STATE = {"skip": None, "last": (None, 0.0)}
+_SPEECH_STATE = {"skip": None, "last": (None, 0.0), "quiet": 0.0}   # quiet: no control speaks until then (v22ze-377)
 
 
 def _hint_for_widget(w):
@@ -454,15 +456,60 @@ def _speech_read_hint(e):
     return "break"
 
 
+def _esc_press(b):
+    """Esc in a small window: stop the voice first, then press its Cancel / Close."""
+    try:
+        _SPEAKER.stop()
+    except Exception:
+        pass
+    _press(b)
+
+
+def _speech_read_window(e):
+    """Alt+Down: say the whole text shown in this window (the opening announcement only gives the first sentences)."""
+    try:
+        win = e.widget.winfo_toplevel()
+        t = speech.window_text(win, limit=3000)
+        _say((str(win.title() or "").strip() + ". " if type(win) is tk.Toplevel else "") + (t or "No text in this window."))
+    except Exception:
+        pass
+    return "break"
+
+
+def _speech_where(e):
+    """Alt+Up: say which window you are in and what has the keyboard."""
+    try:
+        win = e.widget.winfo_toplevel()
+        title = str(win.title() or "").strip()
+        title = title if type(win) is tk.Toplevel else "Main window"
+        try:
+            f = win.focus_get()
+        except Exception:
+            f = None
+        d = speech.describe_widget(f) if f is not None else ""
+        _say(". ".join(p for p in (title, d) if p))
+    except Exception:
+        pass
+    return "break"
+
+
 def _on_focus_in(e):
     """With speech on, a control that takes the keyboard says its name, kind and state (and its hint if hints are automatic)."""
     if not _SPEAKER.s.get("on"):
         return
     w = e.widget
     try:
-        if w.winfo_class() not in speech.FOCUS_CLASSES:
+        cls = w.winfo_class()
+        if cls in ("Toplevel", "Tk"):
+            # v22ze-377: a window was just activated (switching desktop, Alt+Tab, a menu closing): the control inside it that gets
+            # the keyboard back is not news, so nothing speaks for a moment.  Alt+Up says where you are.
+            _SPEECH_STATE["quiet"] = time.time() + 0.6
+            return
+        if cls not in speech.FOCUS_CLASSES:
             return
     except Exception:
+        return
+    if time.time() < _SPEECH_STATE["quiet"]:
         return
     if _SPEECH_STATE["skip"] is w:
         _SPEECH_STATE["skip"] = None
@@ -514,7 +561,7 @@ def _dialog_keys(win):
     win._dialog_keys_done = True
     esc, ret = _dialog_buttons(win)
     if esc is not None and not win.bind("<Escape>"):
-        win.bind("<Escape>", lambda e, b=esc: (_press(b), "break")[1])
+        win.bind("<Escape>", lambda e, b=esc: (_esc_press(b), "break")[1])
     if ret is not None and not win.bind("<Return>"):
         def _enter(e, b=ret, w=win):
             try:
@@ -21288,6 +21335,12 @@ class MidisoftStudio:
             root.bind_all(_seq, lambda e: (self._toggle_speech(), "break")[1])
         root.bind_all("<FocusIn>", _on_focus_in, add="+")   # v22ze-376: a control that takes the keyboard says what it is
         root.bind("<Alt-Right>", _speech_read_hint)         # (other windows get it from _toplevel_init_stay_on_top)
+        root.bind("<Alt-Down>", _speech_read_window)        # v22ze-377
+        root.bind("<Alt-Up>", _speech_where)
+        # Esc or a tap on Ctrl stops the voice at once (as in screen readers); add="+" leaves what the key normally does alone
+        root.bind_all("<Escape>", lambda e: _SPEAKER.stop(), add="+")
+        for _k in ("Control_L", "Control_R"):
+            root.bind_all("<KeyPress-%s>" % _k, lambda e: _SPEAKER.stop(), add="+")
         self._shutting_down = False
         self._tick_job = None
         self._speech_init()   # v22ze-375

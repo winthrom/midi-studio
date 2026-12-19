@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 DEFAULTS = {
     "on": False,            # this session; speech is silent at every start unless start_on (or --speech) says otherwise
@@ -325,7 +326,7 @@ def first_control(win):
     return None
 
 
-def window_text(win, min_len=25, limit=450):
+def window_text(win, min_len=25, limit=220):
     """The sentences shown in a small window (short field labels are left to the controls' own names).  Empty for a busy window."""
     labels = [c for c in walk(win) if c.winfo_class() in _LABEL_CLASSES]
     if len(labels) > 14:
@@ -335,7 +336,15 @@ def window_text(win, min_len=25, limit=450):
         t = _label_text(c)
         if len(t) >= min_len:
             parts.append(t.rstrip(". "))
-    return clean_text(". ".join(parts), limit)
+    out = ""
+    for p in parts:
+        cand = (out + ". " + p) if out else p
+        if len(cand) > limit:
+            if not out:
+                out = clean_text(p, limit)
+            break
+        out = cand
+    return clean_text(out, limit)
 
 
 class Speaker:
@@ -390,6 +399,7 @@ class Speaker:
             t = clean_text(text)
             if not t or self.engine() is None:
                 return False
+            self._log(t)
             with self._lock:
                 if interrupt:
                     self._gen += 1
@@ -403,6 +413,22 @@ class Speaker:
         except Exception as e:   # speech must never break the program
             self.last_error = repr(e)
             return False
+
+    def _log(self, text):
+        """v22ze-377: with MIDI_STUDIO_SPEECH_LOG=<file> in the environment, every spoken text is written there with the code that asked for it."""
+        path = os.environ.get("MIDI_STUDIO_SPEECH_LOG")
+        if not path:
+            return
+        try:
+            names = []
+            f = sys._getframe(2)
+            while f is not None and len(names) < 4:
+                names.append("%s:%d" % (f.f_code.co_name, f.f_lineno))
+                f = f.f_back
+            with open(os.path.expanduser(path), "a", encoding="utf-8") as fh:
+                fh.write("%s | %s | %s\n" % (time.strftime("%H:%M:%S"), text, " < ".join(names)))
+        except Exception:
+            pass
 
     def stop(self):
         try:

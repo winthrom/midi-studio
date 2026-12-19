@@ -892,3 +892,12 @@ Hints: `ToolTip.__init__` keeps its text as `widget._hint_text`; `_hint_for_widg
 spoken, menus included.  Floated panes and roll views are not read out in full (only plain dialogs are), and they keep their own focus.  **Key Signature**: `_set_key_signature(on_applied=...)` calls back when Apply is pressed
 (Score Settings used to refresh its key line straight away, before the person had chosen); Apply now also marks the song modified (it only set an attribute of the program window, so the title showed no `*` and closing did not
 ask about saving, though the key is written to the file).
+
+### Speech fixes (v22ze-377, 2026-12-18)
+
+Switching desktops (or Alt+Tab, or a menu closing) gives a window the keyboard focus back, and the control inside it fired `_on_focus_in`: the notebooks read out their tab names (heard as garbled speech).  A FocusIn on a Toplevel
+or the main window now sets `_SPEECH_STATE["quiet"]` for 0.6 s, during which no control speaks; Alt+Up (`_speech_where`) says where you are instead of an automatic title (a title on every activation was too chatty: every closing menu
+re-activates the main window).  Esc and a tap on Ctrl stop the voice (`bind_all` with add="+"; the small-window Esc goes through `_esc_press` because it returns "break").  The opening announcement is the first sentences only
+(`speech.window_text`, 220 characters, whole sentences); Alt+Down (`_speech_read_window`) reads all of it.  **To find out what spoke:** start the program with `MIDI_STUDIO_SPEECH_LOG=~/speech.txt`; each spoken text is appended
+with the time and the four nearest callers (`Speaker._log`); nothing is written otherwise.  Open: "File men" (the last word of an announcement sounds clipped): try `argv` instead of stdin for eSpeak, or a closing full stop, once the
+maintainer's terminal test says which.
