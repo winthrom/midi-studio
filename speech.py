@@ -92,6 +92,22 @@ def clean_text(text, limit=600):
     return t
 
 
+def anchor_line(lines, anchor):
+    """v22ze-389: the index of the line of a text guide that is the heading for a section name such as 'easy-to-play-hand-over-hand'
+    (the name is the heading in lower case, punctuation dropped, spaces as dashes).  Contents and bullet lines are skipped.  None if absent."""
+    want = str(anchor or "").strip().lower().lstrip("#")
+    if not want:
+        return None
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if not s or len(s) > 100 or s[0] in "-*\u2022":
+            continue
+        slug = re.sub(r"\s+", "-", re.sub(r"[^\w\s-]", "", s.lower(), flags=re.UNICODE).strip())
+        if slug == want:
+            return i
+    return None
+
+
 def key_name(k):
     """'Bb' -> 'B flat major', 'F#m' -> 'F sharp minor'."""
     m = re.match(r"^([A-Ga-g])([#b]?)(m?)$", str(k or "C").strip())

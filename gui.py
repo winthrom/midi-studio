@@ -28802,14 +28802,16 @@ class MidisoftStudio:
         """v22ze-385: Help > Describe the screen layout: shown in a message (spoken when speech is on, with the choice)."""
         messagebox.showinfo("Screen layout", speech.LAYOUT_TEXT, parent=self.root)
 
-    def _view_text_file(self, path, title):
-        """v22ze-387: a plain reader window for a text file (arrows, Page Up/Down, Ctrl+Home; Esc closes)."""
+    def _view_text_file(self, path, title, anchor=None):
+        """v22ze-387: a plain reader window for a text file (arrows, Page Up/Down, Ctrl+Home; Esc closes).
+        v22ze-389: with speech on, Up and Down say the line they land on; `anchor` (a guide section name) opens at that heading."""
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 body = fh.read()
         except Exception:
             body = "I could not read " + str(path)
         win = tk.Toplevel(self.root)
+        win._speech_done = True   # this window says its own words
         win.title(title)
         win.geometry("760x560")
         sb = tk.Scrollbar(win)
@@ -28818,10 +28820,29 @@ class MidisoftStudio:
         t.pack(side="left", fill="both", expand=True)
         sb.config(command=t.yview)
         t.insert("1.0", body)
-        t.mark_set("insert", "1.0")
+        n = speech.anchor_line(body.split("\n"), anchor) if anchor else None
+        pos = "%d.0" % (n + 1) if n is not None else "1.0"
+        t.mark_set("insert", pos)
+        t.see(pos)
         t.configure(state="disabled")
+
+        def _line(e=None):
+            try:
+                txt = t.get("insert linestart", "insert lineend")
+                _say(txt if txt.strip() else "blank line")
+            except Exception:
+                pass
+
+        def _later(e):
+            win.after(30, _line)
+
+        for k in ("Up", "Down", "Prior", "Next", "Home", "End"):
+            t.bind("<KeyRelease-%s>" % k, _later)
         win.bind("<Escape>", lambda e, w=win: (w.destroy(), "break")[1])
         t.focus_set()
+        _say("%s. Down and Up arrows read one line at a time. Escape closes." % title)
+        if n is not None:
+            win.after(2500, _line)
         return win
 
     def _open_guide_file(self, ext):
@@ -28872,7 +28893,6 @@ class MidisoftStudio:
         # "open" command treats ...pdf#section as a file name and silently does nothing.)
         # Returns "section", "page1", "online" or "none".
         import subprocess, webbrowser, shutil, pathlib
-        name = "MIDI-Studio-User-Guide.pdf"
         here = os.path.dirname(os.path.abspath(__file__))
         dirs = []
         if getattr(sys, "frozen", False):
@@ -28880,6 +28900,16 @@ class MidisoftStudio:
         if getattr(sys, "_MEIPASS", None):
             dirs.append(sys._MEIPASS)
         dirs += [here, os.path.join(here, "docs"), os.path.join(os.path.dirname(here), "docs")]
+        if _SPEAKER.s.get("on"):   # v22ze-389: with speech on the guide opens in the program's own reader (the voice reads it; a browser's PDF viewer stays silent)
+            tpath = next((os.path.join(d, "MIDI-Studio-User-Guide.txt") for d in dirs
+                          if os.path.isfile(os.path.join(d, "MIDI-Studio-User-Guide.txt"))), None)
+            if tpath:
+                try:
+                    self._view_text_file(tpath, "User Guide", anchor)
+                    return "section" if anchor else "page1"
+                except Exception:
+                    pass
+        name = "MIDI-Studio-User-Guide.pdf"
         path = next((os.path.join(d, name) for d in dirs if os.path.isfile(os.path.join(d, name))), None)
         path = self._guide_browser_copy(path)
         _note, MidisoftStudio._guide_copy_note = MidisoftStudio._guide_copy_note, None

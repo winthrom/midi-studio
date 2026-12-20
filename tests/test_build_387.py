@@ -68,5 +68,5 @@ class Build387(unittest.TestCase):
 
     def test_text_reader_exists(self):
         g = open(os.path.join(ROOT, "gui.py"), encoding="utf-8").read()
-        self.assertIn("def _view_text_file(self, path, title):", g)
+        self.assertIn("def _view_text_file(self, path, title, anchor=None):", g)
         self.assertIn('elif ext == "txt" and sys.platform != "darwin":', g)
