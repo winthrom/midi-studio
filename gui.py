@@ -108,7 +108,10 @@ def _safe_bind(bind, seq, fn):
 
 
 def _enter_presses_button(e):
-    """v22ze-384: Enter on a button that has the keyboard presses it (Tk buttons answer only Space)."""
+    """v22ze-384: Enter on a button that has the keyboard presses it (Tk buttons answer only Space).
+    v22ze-390: a button that Tcl made itself (the buttons of a message box) comes as a plain path, not a widget: leave Enter to the box's own binding."""
+    if isinstance(e.widget, str):
+        return None
     _press(e.widget)
     return "break"
 
