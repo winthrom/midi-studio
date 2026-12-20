@@ -21,18 +21,64 @@ import speech   # v22ze-375: the program can speak (see speech.py)
 _SPEAKER = speech.Speaker()   # settings are loaded when the main window starts
 
 
-def _say(text, interrupt=True):
+def _say(text, interrupt=True, limit=600):
     """Say something if speech is on.  Never raises."""
     try:
+        if limit != 600:
+            return _SPEAKER.speak(text, interrupt, limit)
         return _SPEAKER.speak(text, interrupt)
     except Exception:
         return False
 
 
+def _box_keys(root):
+    """v22ze-387: Enter works in a message box even when the window system has not put the keyboard on its button: the default button gets the keyboard, and Enter presses the button that has it (else the default one)."""
+    try:
+        tkc = root.tk
+        d = ".__tk__messagebox"
+        if str(tkc.call("winfo", "exists", d)) not in ("1", "True", "true"):
+            return False
+        default = None
+        first = None
+        for c in tkc.splitlist(tkc.call("winfo", "children", d)):
+            if str(tkc.call("winfo", "class", c)) not in ("Button", "TButton"):
+                continue
+            first = first or str(c)
+            try:
+                if str(tkc.call(c, "cget", "-default")) == "active":
+                    default = str(c)
+            except Exception:
+                pass
+        default = default or first
+        if not default:
+            return False
+        script = ("set f [focus]; if {$f ne {} && [winfo exists $f] && [winfo class $f] in {Button TButton}} "
+                  "{$f invoke} else {%s invoke}; break" % default)
+        for seq in ("<Return>", "<KP_Enter>"):
+            tkc.call("bind", d, seq, script)
+        try:
+            tkc.call("focus", "-force", default)
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def _box_keys_soon():
+    root = _APP_ROOT[0]
+    if root is not None:
+        try:
+            root.after(150, lambda: _box_keys(root))
+        except Exception:
+            pass
+
+
 def _speaking_box(name, f):
     """v22ze-384: a message box function that first says its title, its words, its choices and which one is selected."""
     def _w(title=None, message=None, *a, **k):
-        _say(". ".join(x for x in (str(title or ""), str(message or ""), speech.box_phrase(name, k.get("default"))) if x))
+        _say(". ".join(x for x in (str(title or ""), str(message or ""), speech.box_phrase(name, k.get("default"))) if x), limit=3000)
+        _box_keys_soon()
         return f(title, message, *a, **k)
 
     _w._speaks = True
@@ -28756,6 +28802,28 @@ class MidisoftStudio:
         """v22ze-385: Help > Describe the screen layout: shown in a message (spoken when speech is on, with the choice)."""
         messagebox.showinfo("Screen layout", speech.LAYOUT_TEXT, parent=self.root)
 
+    def _view_text_file(self, path, title):
+        """v22ze-387: a plain reader window for a text file (arrows, Page Up/Down, Ctrl+Home; Esc closes)."""
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                body = fh.read()
+        except Exception:
+            body = "I could not read " + str(path)
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.geometry("760x560")
+        sb = tk.Scrollbar(win)
+        sb.pack(side="right", fill="y")
+        t = tk.Text(win, wrap="word", yscrollcommand=sb.set, padx=8, pady=8)
+        t.pack(side="left", fill="both", expand=True)
+        sb.config(command=t.yview)
+        t.insert("1.0", body)
+        t.mark_set("insert", "1.0")
+        t.configure(state="disabled")
+        win.bind("<Escape>", lambda e, w=win: (w.destroy(), "break")[1])
+        t.focus_set()
+        return win
+
     def _open_guide_file(self, ext):
         """v22ze-382: Help > User Guide (text) / (Word): the file next to the program, else the copy on the project's web page.  Returns "file", "online" or "none"."""
         import subprocess, webbrowser
@@ -28774,6 +28842,8 @@ class MidisoftStudio:
             if path:
                 if sys.platform == "win32":
                     os.startfile(path)
+                elif ext == "txt" and sys.platform != "darwin":
+                    self._view_text_file(path, "User Guide (text)")   # v22ze-387: on Linux the text guide opens in the program's own reader, so it never depends on a file association
                 else:
                     env = dict(os.environ)
                     for k in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "QT_PLUGIN_PATH"):
@@ -29226,6 +29296,35 @@ def _tlog_install():
               tb="".join(_traceback.format_exception(exc, val, tb)))
         return _orce(self, exc, val, tb)
     tk.Tk.report_callback_exception = _rce
+
+
+_NEEDS_A_SONG = ("_easy_play", "_octave_lines", "_suggest_marks_dialog", "_soft_notes_dialog", "_auto_correct_score",
+                 "_separate_hands", "_remove_short_rests_dialog", "_fix_measures", "_thin_chords", "_rationalize_score",
+                 "_compare_original", "_combine_tracks", "_separate_channels", "_del_track")
+
+
+def _guard_needs_a_song():
+    """v22ze-387: a command that works on the music says so plainly when nothing is loaded (instead of a puzzling answer such as 'run Separate Hands first')."""
+    import functools as _functools
+
+    def _mk(orig, nm):
+        @_functools.wraps(orig)
+        def _w(self, *a, **k):
+            s = getattr(self, "song", None)
+            if s is not None and not getattr(s, "tracks", True):
+                messagebox.showinfo("Open a file first", "Nothing is loaded yet. Open a MIDI file first (File menu, Open), then try this again.",
+                                    parent=getattr(self, "root", None))
+                return None
+            return orig(self, *a, **k)
+        _w._needs_song = True
+        return _w
+    for nm in _NEEDS_A_SONG:
+        f = getattr(MidisoftStudio, nm, None)
+        if f is not None and not getattr(f, "_needs_song", False):
+            setattr(MidisoftStudio, nm, _mk(f, nm))
+
+
+_guard_needs_a_song()
 
 
 _tlog_install()

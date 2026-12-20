@@ -612,12 +612,12 @@ class Speaker:
             kw["creationflags"] = _WIN_FLAGS
         return subprocess.Popen(argv, **kw)
 
-    def speak(self, text, interrupt=True):
-        """Say text.  With interrupt (the usual) whatever is being said or waiting is dropped first.  False if nothing was queued."""
+    def speak(self, text, interrupt=True, limit=600):
+        """Say text.  With interrupt (the usual) whatever is being said or waiting is dropped first.  False if nothing was queued.  limit: longest text said (v22ze-387: message boxes use more, so a long text is not cut off)."""
         try:
             if not self.s.get("on"):
                 return False
-            t = clean_text(text)
+            t = clean_text(text, limit)
             if not t or self.engine() is None:
                 return False
             self._log(t)
