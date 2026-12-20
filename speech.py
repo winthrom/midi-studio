@@ -365,6 +365,12 @@ def spoken_name(text):
     return t[i:] if i < len(t) else t
 
 
+TOOLBAR_NAMES = {"roll": "Piano roll", "list": "MIDI actions list", "sel": "Play selection", "rec": "Record",
+                 "click: off": "Metronome click, off", "click: on": "Metronome click, on"}
+
+LAYOUT_TEXT = 'The main window has five bands, one below the next. First, the menu bar: File, Edit and the others; F10 opens it. Second, a row of buttons: rewind to start, back one measure, play, stop, forward one measure, record, the metronome click, add track, and buttons that open the Score, the piano roll, the MIDI actions list and the mixer, and one that plays the selection. Third, the Score: the notes of the piece written as sheet music, with a row of editing tabs above it. Fourth, the track list: one line for each track, and a line for the lyrics when there are lyrics. Fifth, the mixer: a volume slider for each track, and a Background slider. F6 moves between the button row, the score tools, the score, the tracks and the mixer. More windows open on top of the main window: the piano roll, the MIDI actions list, the lyrics and others. Escape closes them.'
+
+
 def _label_text(w):
     t = _cget(w, "text")
     var = str(_cget(w, "textvariable"))
@@ -373,7 +379,10 @@ def _label_text(w):
             t = w.getvar(var)
         except Exception:
             pass
-    return spoken_name(t)
+    n = spoken_name(t)
+    if getattr(getattr(w, "master", None), "_midi_toolbar", False):   # v22ze-385: the main button row has plainer names for a few buttons
+        n = TOOLBAR_NAMES.get(n.lower(), n)
+    return n
 
 
 def command_label(c):

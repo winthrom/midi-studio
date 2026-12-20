@@ -594,6 +594,14 @@ def _dialog_buttons(win):
             pick(("ok", "apply", "use this", "save", "yes", "run", "create", "start", "continue", "done", "close")))
 
 
+def _esc_stop_close(win):
+    try:
+        _SPEAKER.stop()
+    except Exception:
+        pass
+    _close_window(win)
+
+
 def _press(b):
     try:
         if str(b.cget("state")) != "disabled":
@@ -602,15 +610,36 @@ def _press(b):
         pass
 
 
+def _close_window(win):
+    """v22ze-385: close a window the way its own close button does (its WM_DELETE_WINDOW handler, so a window that asks about saving still asks)."""
+    try:
+        cmd = win.protocol("WM_DELETE_WINDOW")
+        if cmd:
+            win.tk.call(cmd)
+        else:
+            win.destroy()
+    except Exception:
+        try:
+            win.destroy()
+        except Exception:
+            pass
+
+
 def _dialog_keys(win):
-    """Esc presses a small window's Cancel / Close, Enter presses its main button; Enter on a focused button presses that button.
+    """Esc presses a small window's Cancel / Close (or, with no such button, closes the window); Enter presses its main button; Enter on a focused button presses that button.
     A window that already binds the key itself is left alone."""
-    if type(win) is not tk.Toplevel or getattr(win, "_dialog_keys_done", False):
+    if not isinstance(win, tk.Toplevel) or getattr(win, "_dialog_keys_done", False):
         return
     win._dialog_keys_done = True
+    if type(win) is not tk.Toplevel:   # v22ze-385: the roll, list and lyrics windows have no Close button; Escape closes them
+        if not win.bind("<Escape>") and not getattr(win, "_pane_shell", False):
+            win.bind("<Escape>", lambda e, w=win: (_esc_stop_close(w), "break")[1])
+        return
     esc, ret = _dialog_buttons(win)
     if esc is not None and not win.bind("<Escape>"):
         win.bind("<Escape>", lambda e, b=esc: (_esc_press(b), "break")[1])
+    elif esc is None and not win.bind("<Escape>") and not getattr(win, "_pane_shell", False):
+        win.bind("<Escape>", lambda e, w=win: (_esc_stop_close(w), "break")[1])
     if ret is not None and not win.bind("<Return>"):
         def _enter(e, b=ret, w=win):
             try:
@@ -877,6 +906,7 @@ _MENU_ITEM_HELP = {   # v22ze-372: one line for each item in the drop-down menus
     "Quantization": "Choose the grid size for the score.",
     "Grace Cleanup": "Whether to delete extremely short notes. It starts Off, because it deletes notes.",
     "User Guide (PDF)": "Open the User Guide.",
+    "Describe the screen layout": "Say, and show, what is where in the main window.",
     "User Guide (text)": "Open the User Guide as a plain text file, for braille readers and screen readers.",
     "User Guide (Word)": "Open the User Guide as a Word file, for braille readers and screen readers.",
     "Where do I find…?": "Type a word such as speed or print and it tells you which menu has it.",
@@ -11527,6 +11557,7 @@ class DockablePane:
                 win.bind(_k, lambda e, f=_f: f())
         except Exception:
             pass
+        win._pane_shell = True   # v22ze-385: Escape must not dock a floated pane
         self.shell = win
 
     def toggle(self):
@@ -21749,6 +21780,7 @@ class MidisoftStudio:
 
 
         hm.add_command(label="User Guide (PDF)",command=self._open_user_guide)   # v22ze-197
+        hm.add_command(label="Describe the screen layout",command=self._describe_layout)   # v22ze-385
         hm.add_command(label="User Guide (text)",command=lambda: self._open_guide_file("txt"))   # v22ze-382
         hm.add_command(label="User Guide (Word)",command=lambda: self._open_guide_file("docx"))
         hm.add_command(label="Where do I find…?",command=self._where_dialog)   # v22ze-209
@@ -21780,6 +21812,7 @@ class MidisoftStudio:
     def _build_toolbar(self):
         tb=tk.Frame(self.root,bg="#161b22",pady=3); tb.pack(fill=tk.X)
         self._toolbar = tb   # v22ze-381
+        tb._midi_toolbar = True   # v22ze-385: speech names its buttons (Roll is said as Piano roll)
         bc=dict(bg="#21262d",fg="white",activebackground="#30363d",activeforeground="white",
                 relief=tk.FLAT,padx=7,pady=4,font=("TkDefaultFont",10))
         tk.Button(tb,text="⏮",command=self._rewind_to_start,
@@ -24677,7 +24710,8 @@ class MidisoftStudio:
                 messagebox.showinfo("Speech", speech.INSTALL_HELP, parent=self.root)
             else:
                 _SPEAKER.s["on"] = True
-                _say("Speech on. %s turns it off. F10 opens the menus." % self._speech_key_name())
+                # v22ze-385: a short wait, so the sound system is awake before the first words and they are not clipped
+                self.root.after(600, lambda: _say("Speech on. %s turns it off. F10 opens the menus." % self._speech_key_name()))
         finally:
             v = getattr(self, "_speech_on_var", None)
             if v is not None:
@@ -28717,6 +28751,10 @@ class MidisoftStudio:
             return dst
         except Exception:
             return path
+
+    def _describe_layout(self):
+        """v22ze-385: Help > Describe the screen layout: shown in a message (spoken when speech is on, with the choice)."""
+        messagebox.showinfo("Screen layout", speech.LAYOUT_TEXT, parent=self.root)
 
     def _open_guide_file(self, ext):
         """v22ze-382: Help > User Guide (text) / (Word): the file next to the program, else the copy on the project's web page.  Returns "file", "online" or "none"."""

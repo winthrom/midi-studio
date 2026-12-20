@@ -1,6 +1,6 @@
 ---
 title: MIDI Studio User Guide
-subtitle: For MIDI Studio 0.4.3-dev v382
+subtitle: For MIDI Studio 0.4.3-dev v385
 ---
 
 A program for turning a MIDI file into readable sheet music, listening to it, tidying it up and printing it.
@@ -63,6 +63,10 @@ This page is for anyone who uses MIDI Studio with the keyboard, by ear, or with 
 ## Turn the voice on
 
 Press **Alt+A** (Windows and Linux) or **Ctrl+Shift+A** (all systems, and the only one on a Mac). The program says that speech is on. It is off every time the program starts. To have it on from the start, open **Setup ▸ Speech…** and tick *Start with speech on*, or start the program with `--speech`. The voice comes from software already on the computer. **Setup ▸ Speech…** also sets the speed, and the smoother Piper voice is used when Piper and a voice file are installed.
+
+## Picture the screen
+
+The main window has five bands, one below the next. First, the menu bar: File, Edit and the others; F10 opens it. Second, a row of buttons: rewind to start, back one measure, play, stop, forward one measure, record, the metronome click, add track, and buttons that open the Score, the piano roll, the MIDI actions list and the mixer, and one that plays the selection. Third, the Score: the notes of the piece written as sheet music, with a row of editing tabs above it. Fourth, the track list: one line for each track, and a line for the lyrics when there are lyrics. Fifth, the mixer: a volume slider for each track, and a Background slider. F6 moves between the button row, the score tools, the score, the tracks and the mixer. More windows open on top of the main window: the piano roll, the MIDI actions list, the lyrics and others. Escape closes them. **Help ▸ Describe the screen layout** says this again at any time.
 
 ## The few keys to remember
 
@@ -275,7 +279,7 @@ Most windows that ask you to choose something have a **Help** button (or press *
 **Help**
 
 - **User Guide (PDF)** opens this guide (Portable Document Format, PDF).
-- **User Guide (text)** and **User Guide (Word)** open the same guide as a plain text file or a Word file, for braille readers and screen readers.
+- **User Guide (text)** and **User Guide (Word)** open the same guide as a plain text file or a Word file, for braille readers and screen readers. **Describe the screen layout** says what is where in the main window.
 - **Where do I find…?** Type a word such as *speed*, *print*, *fingering* or *title* and it tells you which menu has it. Press **Enter**, or double-click a line, to open this User Guide at that topic. The topics it knows are the ones in the **Index** at the end of this guide. (In a web browser's PDF viewer it jumps to the section; another PDF program may open at the first page, and the Contents at the top of this guide will take you there.)
 - **Send a Problem Report…** and **Tester Log**: see section 11.
 - **Check for Updates…** looks on the project's GitHub page for a newer version and tells you; it never installs anything by itself. **Update check at startup ▸ On / Off** chooses whether the program looks once a day.

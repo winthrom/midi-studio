@@ -956,3 +956,10 @@ Only `tests/test_lyrics_edit.py` builds the real window, which is how CI found i
 Tk buttons answer only Space.  `_enter_presses_button` is bound to the classes `Button` and `TButton` for Return and KP_Enter (returns "break", so a window's own Return binding for its OK button does not also run): Enter
 presses the button that has the keyboard, in every window including Tk's own message boxes.  `_speaking_box` (used by `_wrap_message_boxes`) says title, words, then `speech.box_phrase`: the choices, which is selected and how
 to choose.  A small window with 2 to 5 buttons and nothing to type (`speech.choice_buttons`) says "Choices: ..." after its first control, and its keyboard starts on the button Enter would have pressed (`_dialog_buttons`).
+
+### Plainer names, Escape closes, screen layout (v22ze-385, 2026-12-19)
+
+The main button row says "Piano roll", "MIDI actions list", "Play selection", "Record" and "Metronome click, on/off" (`speech.TOOLBAR_NAMES`, used when the button's parent has `_midi_toolbar`).  `_dialog_keys` now covers every
+Toplevel: a plain window with no Cancel / Close button, and the roll, list and lyrics windows (subclasses), close on Escape through their own close handler (`_close_window`); floated panes (`_pane_shell`) are left alone so
+Escape never docks them.  Help > Describe the screen layout shows (and with speech on, says) `speech.LAYOUT_TEXT`; the same words are on the guide's Start-here page: **keep the two in step when the window changes.**
+Alt+A waits 0.6 s before "Speech on" so the first words are not clipped.
