@@ -22,10 +22,16 @@ class Build387(unittest.TestCase):
         self.assertEqual(t.split()[-1], speech.LAYOUT_TEXT.split()[-1])
 
     def test_box_enter(self):
+        if not sys.platform.startswith("linux"):
+            self.skipTest("the message box is the system's own window here")
         code = (
             "import tkinter as tk, gui\n"
             "from tkinter import messagebox\n"
-            "root = tk.Tk(); root.geometry('200x100'); root.update()\n"
+            "try:\n"
+            "    root = tk.Tk()\n"
+            "except tk.TclError:\n"
+            "    print('NODISPLAY'); raise SystemExit\n"
+            "root.geometry('200x100'); root.update()\n"
             "gui._APP_ROOT[0] = root\n"
             "out = []\n"
             "def poke():\n"
@@ -37,6 +43,8 @@ class Build387(unittest.TestCase):
             "print(out)\n"
         )
         r = _run(code)
+        if "NODISPLAY" in r.stdout:
+            self.skipTest("no display")
         self.assertIn("[True]", r.stdout, r.stdout + r.stderr)
 
     def test_guard_names_wrapped(self):
