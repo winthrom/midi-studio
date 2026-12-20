@@ -108,6 +108,21 @@ def anchor_line(lines, anchor):
     return None
 
 
+def group_name(w, win):
+    """v22ze-391: the title of the labelled box (group) a control sits in, inside window win, else ''."""
+    p = getattr(w, "master", None)
+    while p is not None and p is not win:
+        try:
+            if p.winfo_class() in ("Labelframe", "TLabelframe"):
+                t = clean_text(str(p.cget("text")))
+                if t:
+                    return t
+            p = p.master
+        except Exception:
+            break
+    return ""
+
+
 def key_name(k):
     """'Bb' -> 'B flat major', 'F#m' -> 'F sharp minor'."""
     m = re.match(r"^([A-Ga-g])([#b]?)(m?)$", str(k or "C").strip())

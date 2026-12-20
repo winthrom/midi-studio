@@ -651,6 +651,37 @@ def _esc_stop_close(win):
     _close_window(win)
 
 
+def _window_controls(win):
+    """v22ze-391: every control of a window that can be used, as palette entries {name, path, accel, run}: buttons are pressed, boxes and lists get the keyboard, tabs are chosen."""
+    out = []
+    for w in speech.walk(win):
+        try:
+            cls = w.winfo_class()
+            if cls not in speech._KINDS or not w.winfo_viewable():
+                continue
+            if str(speech._cget(w, "state")) == "disabled":
+                continue
+            group = speech.group_name(w, win)
+            if cls == "TNotebook":
+                for i, tid in enumerate(w.tabs()):
+                    nm = speech.clean_text(w.tab(tid, "text"))
+                    if nm:
+                        out.append({"name": "Tab " + nm, "path": group, "accel": "",
+                                    "run": lambda w=w, i=i: (w.select(i), w.focus_set())})
+                continue
+            name = speech.describe_widget(w)
+            if not name:
+                continue
+            if cls in ("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"):
+                run = w.invoke
+            else:
+                run = w.focus_set
+            out.append({"name": name, "path": group, "accel": "", "run": run})
+        except Exception:
+            continue
+    return out
+
+
 def _press(b):
     try:
         if str(b.cget("state")) != "disabled":
@@ -21484,8 +21515,10 @@ class MidisoftStudio:
         # v22ze-381: keys for the main window (F1 is in _help_f1)
         _safe_bind(root.bind, "<F6>", lambda e: self._f6(e, 1))
         _safe_bind(root.bind, "<Shift-F6>", lambda e: self._f6(e, -1))
-        for _seq in ("<Control-k>", "<Control-K>"):
-            _safe_bind(root.bind, _seq, self._command_palette)
+        for _seq in ("<Control-k>", "<Control-K>"):   # v22ze-391: in any window of the program; in a dialog it lists that window's controls
+            _safe_bind(root.bind_all, _seq, self._ctrl_k)
+            for _cls in ("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox"):   # these have their own Ctrl+K (delete to end of line)
+                _safe_bind(lambda s, f, c=_cls: root.bind_class(c, s, f), _seq, self._ctrl_k)
         # v22ze-383: ISO_Left_Tab is a Linux-only key name (Windows and macOS refuse it); a name the system does not know is skipped
         for _seq, _st in (("<Control-Tab>", 1), ("<Control-Shift-Tab>", -1), ("<Control-ISO_Left_Tab>", -1)):
             _safe_bind(root.bind_all, _seq, lambda e, st=_st: self._ctrl_tab(e, st))
@@ -24966,8 +24999,35 @@ class MidisoftStudio:
                 pass
         return out
 
-    def _command_palette(self, event=None):
-        """Ctrl+K: type part of a command's name, hear the matches, Enter runs one."""
+    def _ctrl_k(self, e=None):
+        """v22ze-391: Ctrl+K.  In the main window: find any command.  In any other window of the program: find any control of that window by name."""
+        w = getattr(e, "widget", None)
+        top = None
+        if w is not None and not isinstance(w, str):
+            try:
+                top = w.winfo_toplevel()
+            except Exception:
+                top = None
+        pal = getattr(self, "_palette", None)
+        if top is not None and pal is not None and top is pal:
+            return "break"
+        if (top is None or top is self.root or getattr(top, "_pane_shell", False)
+                or isinstance(top, TkPopupMenu) or type(top).__name__ == "SplashScreen"):
+            return self._command_palette(e)
+        cmds = _window_controls(top)
+        if not cmds:
+            _say("No controls in this window.")
+            return "break"
+        try:
+            ttl = str(top.title() or "").strip() or "this window"
+        except Exception:
+            ttl = "this window"
+        return self._command_palette(e, cmds=cmds, title="Controls in " + ttl, prev=w, master=top,
+                                     hint="Type part of a control name. Down and Up choose one, Enter uses it, Escape closes.")
+
+    def _command_palette(self, event=None, cmds=None, title="Find a command", prev=None, master=None, hint=None):
+        """Ctrl+K: type part of a command's name, hear the matches, Enter runs one.
+        v22ze-391: with cmds, the list is those (a window's controls) and the window is made inside `master`, so it works while that window holds the keyboard grab."""
         old = getattr(self, "_palette", None)
         try:
             if old is not None and old.winfo_exists():
@@ -24976,21 +25036,23 @@ class MidisoftStudio:
                 return "break"
         except Exception:
             pass
-        cmds = self._commands()
-        try:
-            prev = self.root.focus_get()
-        except Exception:
-            prev = None
+        if cmds is None:
+            cmds = self._commands()
+        if prev is None:
+            try:
+                prev = self.root.focus_get()
+            except Exception:
+                prev = None
         BG, FG = "#0d1117", "#f0f6fc"
-        dlg = tk.Toplevel(self.root)
+        dlg = tk.Toplevel(master or self.root)
         self._palette = dlg
-        dlg.title("Find a command")
+        dlg.title(title)
         dlg.configure(bg=BG)
-        tk.Label(dlg, text="Find a command", bg=BG, fg="#58a6ff", font=("TkDefaultFont", 11, "bold")).pack(padx=16, pady=(14, 2), anchor="w")
+        tk.Label(dlg, text=title, bg=BG, fg="#58a6ff", font=("TkDefaultFont", 11, "bold")).pack(padx=16, pady=(14, 2), anchor="w")
         var = tk.StringVar()
         ent = tk.Entry(dlg, textvariable=var, width=52)
         ent.pack(padx=16, pady=2)
-        tk.Label(dlg, text="Type part of a command name. Down and Up choose one, Enter runs it, Escape closes.",
+        tk.Label(dlg, text=hint or "Type part of a command name. Down and Up choose one, Enter runs it, Escape closes.",
                  bg=BG, fg="#8b949e", font=("TkDefaultFont", 8)).pack(padx=16, anchor="w")
         lb = tk.Listbox(dlg, height=12, width=60, exportselection=False, takefocus=0, bg="#161b22", fg=FG,
                         selectbackground="#1f6feb", activestyle="none")
