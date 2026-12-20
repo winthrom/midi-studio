@@ -963,3 +963,8 @@ The main button row says "Piano roll", "MIDI actions list", "Play selection", "R
 Toplevel: a plain window with no Cancel / Close button, and the roll, list and lyrics windows (subclasses), close on Escape through their own close handler (`_close_window`); floated panes (`_pane_shell`) are left alone so
 Escape never docks them.  Help > Describe the screen layout shows (and with speech on, says) `speech.LAYOUT_TEXT`; the same words are on the guide's Start-here page: **keep the two in step when the window changes.**
 Alt+A waits 0.6 s before "Speech on" so the first words are not clipped.
+
+### The concept of operations (2026-12-19)
+
+`docs/CONOPS.md` is the standard for use without sight: who it is for, a session step by step with what is done and not, what the program must say, the open question of its own voice against a screen reader (section 7), the ordered gaps, and the tester's keyboard-only list.
+Update its status marks when a build changes them; run section 9's list before a release. This document-only change leaves the program version at 22ze-385.

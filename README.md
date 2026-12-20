@@ -43,3 +43,9 @@ you may use, change and share it, and anyone who passes on a changed version mus
 under the same licence. (Releases up to v0.3.3 were published under the MIT licence.) The Lions name
 and emblem, and other organisations' names and logos, are **not** covered by it and may not be used in forks or modified
 copies: see [TRADEMARKS.md](TRADEMARKS.md).
+
+## Accessibility
+
+MIDI Studio is being made usable without sight: by keyboard, by ear, and with braille tools. The program can speak (Alt+A), every window has keyboard keys, and the User Guide comes as text and Word files as well as a PDF. The plan, what works and what does not yet is in [docs/CONOPS.md](docs/CONOPS.md).
+
+**Testers wanted.** If you use a screen reader or a braille device, or you teach someone who does, your report is valuable even if you do not program. Try the list in section 9 of that document and open an issue (label it "accessibility") saying what you did, what you heard, and what you expected. Say which operating system and screen reader you use.
