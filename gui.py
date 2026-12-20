@@ -12186,6 +12186,10 @@ class SplashScreen(tk.Toplevel):
         # Previously any click anywhere, or any key press, also dismissed it —
         # which meant clicking a credit/donation link both opened the browser
         # AND closed the splash before the user could read anything else on it.
+        # v22ze-392: from the keyboard, Enter, Space or Escape does what the Continue button does (a splash-type window is often given no keyboard focus, so it is asked for)
+        for _k in ("<Return>", "<KP_Enter>", "<space>", "<Escape>"):
+            self.bind(_k, lambda e: (self._dismiss(), "break")[1])
+        self.after(150, self._take_keyboard)
 
     def _position_on_parent_screen(self, root):
         """Centre on the monitor that currently contains the main window."""
@@ -12331,7 +12335,7 @@ class SplashScreen(tk.Toplevel):
 
         tk.Label(
             _bottom,
-            text="Click Continue below to proceed",
+            text="Click Continue below, or press Enter, to proceed",
             bg=BG,
             fg=MUTED,
             font=("TkDefaultFont", 8),
@@ -12360,6 +12364,12 @@ class SplashScreen(tk.Toplevel):
             if self.winfo_reqheight() > _room:
                 _w.pack_forget()
                 self.update_idletasks()
+
+    def _take_keyboard(self):   # v22ze-392
+        try:
+            self.focus_force()
+        except Exception:
+            pass
 
     def _dismiss(self):
         try:
@@ -27648,6 +27658,23 @@ class MidisoftStudio:
                  bg="#238636", fg="white", relief=tk.FLAT,
                  padx=12, pady=4).pack(pady=(10, 16))
 
+        # v22ze-392: Enter uses the choice (or presses the button that has the keyboard); Escape closes without changing anything
+        def _enter_key(e):
+            try:
+                f = dlg.focus_get()
+            except Exception:
+                f = None
+            if f is not None and not isinstance(f, str) and f.winfo_class() in ("Button", "TButton"):
+                _press(f)
+            else:
+                _apply()
+            return "break"
+
+        for _k in ("<Return>", "<KP_Enter>"):
+            dlg.bind(_k, _enter_key)
+        dlg.bind("<Escape>", lambda e: (dlg.destroy(), "break")[1])
+        dlg.after(150, lambda: dlg.focus_force())
+
     def _remove_short_rests_apply(self, thresh, m_from=None, m_to=None):   # v22ze-211
         import copy as _copy
         song = self.song
@@ -28904,8 +28931,96 @@ class MidisoftStudio:
         for k in ("Up", "Down", "Prior", "Next", "Home", "End"):
             t.bind("<KeyRelease-%s>" % k, _later)
         win.bind("<Escape>", lambda e, w=win: (w.destroy(), "break")[1])
+
+        # v22ze-392: Ctrl+F finds a word (Enter next, Shift+Enter back; F3 and Shift+F3 repeat); Escape closes the find box, then the window
+        find = {"term": "", "hits": [], "i": -1, "bar": None, "entry": None}
+
+        def _scan(term):
+            hits, start = [], "1.0"
+            while True:
+                p = t.search(term, start, stopindex="end", nocase=True)
+                if not p:
+                    break
+                hits.append(p)
+                start = t.index(p + "+%dc" % max(1, len(term)))
+            return hits
+
+        def _show(i):
+            p = find["hits"][i]
+            find["i"] = i
+            t.tag_remove("hit", "1.0", "end")
+            t.tag_add("hit", p, p + "+%dc" % len(find["term"]))
+            t.tag_configure("hit", background="#ffd54f", foreground="#000000")
+            t.mark_set("insert", p)
+            t.see(p)
+            _say("Match %d of %d. %s" % (i + 1, len(find["hits"]), t.get(p + " linestart", p + " lineend")))
+
+        def _go(term, step):
+            term = str(term or "").strip()
+            if not term:
+                return
+            if term.lower() != find["term"].lower() or not find["hits"]:
+                find["term"] = term
+                find["hits"] = _scan(term)
+                find["i"] = -1
+                if not find["hits"]:
+                    _say("Not found: " + term)
+                    return
+                cur = t.index("insert")
+                if step > 0:
+                    later = [k for k, p in enumerate(find["hits"]) if t.compare(p, ">=", cur)]
+                    i = later[0] if later else 0
+                else:
+                    before = [k for k, p in enumerate(find["hits"]) if t.compare(p, "<", cur)]
+                    i = before[-1] if before else len(find["hits"]) - 1
+            else:
+                i = (find["i"] + step) % len(find["hits"])
+            _show(i)
+
+        def _bar_close(e=None):
+            try:
+                if find["bar"] is not None:
+                    find["bar"].pack_forget()
+                t.focus_set()
+            except Exception:
+                pass
+            return "break"
+
+        def _bar_open(e=None):
+            try:
+                if find["bar"] is None:
+                    bar = tk.Frame(win)
+                    tk.Label(bar, text="Find").pack(side="left", padx=4)
+                    ent = tk.Entry(bar)
+                    ent.pack(side="left", fill="x", expand=True, padx=4, pady=3)
+                    ent.bind("<Return>", lambda ev: (_go(ent.get(), 1), "break")[1])
+                    ent.bind("<KP_Enter>", lambda ev: (_go(ent.get(), 1), "break")[1])
+                    ent.bind("<Shift-Return>", lambda ev: (_go(ent.get(), -1), "break")[1])
+                    ent.bind("<Escape>", _bar_close)
+                    ent.bind("<Control-f>", _bar_open)
+                    find["bar"], find["entry"] = bar, ent
+                find["bar"].pack(side="bottom", fill="x", before=sb)
+                find["entry"].focus_set()
+                find["entry"].select_range(0, "end")
+                _say("Find. Type a word, then Enter. Shift and Enter go back. Escape closes the find box.")
+            except Exception:
+                pass
+            return "break"
+
+        def _again(step):
+            if find["term"]:
+                _go(find["term"], step)
+            else:
+                _bar_open()
+            return "break"
+
+        for seq in ("<Control-f>", "<Control-F>"):
+            t.bind(seq, _bar_open)
+        t.bind("<F3>", lambda e: _again(1))
+        t.bind("<Shift-F3>", lambda e: _again(-1))
+        win._find_api = {"go": _go, "open": _bar_open}
         t.focus_set()
-        _say("%s. Down and Up arrows read one line at a time. Escape closes." % title)
+        _say("%s. Down and Up arrows read one line at a time. Control F finds a word. Escape closes." % title)
         if n is not None:
             win.after(2500, _line)
         return win
