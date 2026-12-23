@@ -813,6 +813,12 @@ def _speech_window_destroyed(e, win):
 
 
 def _speech_back():
+    try:   # v22ze-394: not over the words of a message box that is open
+        _r = _APP_ROOT[0]
+        if _r is not None and str(_r.tk.call("winfo", "exists", ".__tk__messagebox")) in ("1", "True", "true"):
+            return
+    except Exception:
+        pass
     nw = _newest_window()
     t = ""
     try:
@@ -25865,12 +25871,16 @@ class MidisoftStudio:
             pass
         bot = tk.Frame(dlg, bg=BG); bot.pack(side="bottom", fill="x")   # v22ze-266g: the buttons are laid out first so they can always be reached
         body = tk.Frame(dlg, bg=BG); body.pack(side="top", fill="both", expand=True)
+        if hasattr(self, "_auto_span"):   # v22ze-394: say where the numbers come from, so Continue never changes a choice unseen
+            tk.Label(bot, text="Starts with your last choice: %d semitones, %d notes at once." % (int(self._auto_span), int(getattr(self, "_auto_notes", 5))),
+                     bg=BG, fg="#8b949e", justify="left", anchor="w", wraplength=440,
+                     font=("TkDefaultFont", 9)).pack(fill="x", padx=16, pady=(8, 0))
         if not thin:   # the warning sits right above the buttons
             tk.Label(bot, text=_EXPERT_CHECK, bg=BG, fg="#d29922", justify="left", anchor="w", wraplength=440,
                      font=("TkDefaultFont", 9)).pack(fill="x", padx=16, pady=(8, 0))
         result = [None]
-        span_var = tk.IntVar(value=12)  # v22ze-142: 12 = an octave; 14 is a very large hand
-        notes_var = tk.IntVar(value=5)
+        span_var = tk.IntVar(value=int(getattr(self, "_auto_span", 12)))  # v22ze-142: 12 = an octave; 14 is a very large hand.  v22ze-394: starts from the size chosen last (in Auto, Separate Hands or here)
+        notes_var = tk.IntVar(value=int(getattr(self, "_auto_notes", 5)))
         avoid_var = tk.BooleanVar(value=getattr(self, "_fc_avoid_rolls", True))   # v22ze-201
         tk.Label(
             body,
@@ -25915,6 +25925,7 @@ class MidisoftStudio:
         def _ok():
             try:
                 result[0] = (int(span_var.get()), int(notes_var.get()))
+                self._auto_span, self._auto_notes = result[0]   # v22ze-394: one remembered hand size for Auto, Separate Hands and Fix Chords
                 if thin:
                     _FC_OPTS["thumb"] = bool(thumb_var.get())   # v22ze-249
                 else:
@@ -26565,7 +26576,7 @@ class MidisoftStudio:
                 pass
         if not plan:
             messagebox.showinfo("Fix Chords",
-                "Every chord can already be played by one hand of this size.\nNothing to fix.",
+                "Every chord can already be played by one hand of %d semitones and %d notes.\nNothing to fix." % (int(max_span), int(max_notes)),
                 parent=self.root)
             return
 
