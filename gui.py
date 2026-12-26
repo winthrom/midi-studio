@@ -20437,6 +20437,24 @@ def _cluster_notes(ns, win, gapmax):
     return out
 
 
+def _chord_only_song(song, tracks, idxs, t0, t1):
+    """v22ze-395: a copy of the song that holds only the notes of one chord: those of the tracks in idxs that start between
+    t0 and t1.  Returns (copy, stop_tick): playing the copy from t0 to stop_tick sounds that chord alone."""
+    import copy as _c
+    ts = _c.copy(song)
+    out = []
+    end = t1
+    for k, t in enumerate(tracks):
+        c = _c.copy(t)
+        c.notes = [n for n in t.notes if t0 <= n.tick <= t1] if k in idxs else []
+        for n in c.notes:
+            end = max(end, n.tick + n.duration)
+        out.append(c)
+    ts.tracks = out
+    tpb = getattr(song, "ticks_per_beat", 480) or 480
+    return ts, min(end, t1 + 2 * tpb) + 1
+
+
 def _thin_groups(song, ti, win=20):
     ns = sorted((n for n in song.tracks[ti].notes if getattr(n, "articulation", "") != "tie_continuation"),
                 key=lambda n: n.tick)   # a tied piece is not a new strike
@@ -26716,6 +26734,12 @@ class MidisoftStudio:
                 why = f"still too wide: {who} spans {L[-1] - L[0]} semitones (limit {max_span})"
             return (f"{head}   \u2192 {why}", False)
 
+        def _row_words(e):   # v22ze-395: what a line is, in words that stand alone when the keyboard lands on one of its controls
+            hn = "right hand" if e["hand"] == "R" else "left hand"
+            kind = "roll" if e.get("kind") == "roll" else "chord"
+            return (f"Measure {e['bar']}, {hn}, {len(e['ps'])} notes, {kind} {e['chord_no']}"
+                    + (", added by you" if e.get("user") else ""))
+
         def _refresh_row(i):
             if i >= len(plan) or i >= len(rows):
                 return
@@ -26736,6 +26760,11 @@ class MidisoftStudio:
                 r["mb"].config(state=_st)
             r["frame"].config(bg=bgc)
             r["text"].config(bg=bgc)
+            _rw = _row_words(e)   # v22ze-395: the controls say which line they belong to
+            r["fixcb"]._speech_name = _rw + ". Fix. " + txt
+            r["fincb"]._speech_name = _rw + ". Final"
+            if r.get("mb") is not None:
+                r["mb"]._speech_name = _rw + ". Change"
 
         def _update_title():
             n_fix = sum(1 for e in plan if e["fix"])
@@ -26803,6 +26832,7 @@ class MidisoftStudio:
                 _refresh_row(i)
                 return
             want = bool(rows[i]["fixv"].get())
+            _was_fixed = e["fix"]
             if want and not e["fix"]:
                 rec = _apply_one(i)
                 _push(f"Fix chord (measure {e['bar']})", rec.get("removed", []), rec.get("added", []),
@@ -26816,6 +26846,8 @@ class MidisoftStudio:
             _refresh_row(i)
             _update_title()
             _hl(i)
+            if e["fix"] and not _was_fixed:
+                _after_change(i)
 
         def _next_open(i):
             for j in range(i + 1, len(plan)):
@@ -26869,6 +26901,7 @@ class MidisoftStudio:
             _refresh_row(i)
             _update_title()
             _hl(i, p)
+            _after_change(i)
 
         def _toggle(i):
             # v22ze-183: switch a wide chord between 'play as roll' and 'thin it'
@@ -26961,6 +26994,9 @@ class MidisoftStudio:
                     mb.pack(side=tk.LEFT, padx=(2, 6))
                 for w in (fr, lb, rs, tf):
                     w.bind("<Button-1>", lambda ev, i=i: _select(i))
+                for _c in (fixcb, fincb, mb):   # v22ze-395: the keyboard choosing a line works like a click
+                    if _c is not None:
+                        _c.bind("<FocusIn>", lambda ev, i=i: _select(i), add="+")
                 rows.append(dict(frame=fr, label=lb, result=rs, text=tf, fixv=fixv, finv=finv,
                                  fixcb=fixcb, fincb=fincb, mb=mb))
                 _refresh_row(i)
@@ -26972,6 +27008,8 @@ class MidisoftStudio:
             _hl(sel[0] if (plan and _vis) else None)
 
         _build_rows()
+        dlg.after(1200, lambda: _say("%d lines, %d still open. Tab moves along the lines. Control K lists every control by name."
+                                      % (len(plan), sum(1 for _e in plan if not _e["final"]))))   # v22ze-395
 
         def _stop_pv():
             try:
@@ -27000,6 +27038,43 @@ class MidisoftStudio:
         def _hear(original):
             if plan:
                 _play_bar(plan[sel[0]]["bar"], original)
+
+        playv = tk.BooleanVar(value=True)   # v22ze-395: "Play each change"
+
+        def _chord_span(e):
+            ticks = [t for v in (e.get("keys") or {}).values() for t in v] or [e["tick"]]
+            return min(min(ticks), e["tick"]) - 20, max(ticks) + 20
+
+        def _hear_chord(i, original):
+            """v22ze-395: that chord alone: as it is in the score now, or as it was recorded."""
+            if not plan or i is None or not (0 <= i < len(plan)):
+                return
+            t0, t1 = _chord_span(plan[i])
+            try:
+                self.transport.stop()
+            except Exception:
+                pass
+            _stop_pv()
+            ts, stop = _chord_only_song(song, orig_tracks if original else song.tracks, (rh_i, lh_i), t0, t1)
+            pv.song = ts
+            pv.position_ticks = max(0, t0)
+            pv._play_until_tick = stop
+            pv.play()
+
+        def _sound_changes(e):
+            return e.get("kind") != "roll" and any(e["actions"].get(p) == "delete" for p in e["rem"])
+
+        def _after_change(i):
+            """v22ze-395: a change that alters the sound plays the changed chord; one that does not says so."""
+            e = plan[i]
+            if not e["fix"]:
+                return
+            if _sound_changes(e):
+                _say("Changed. The sound is different." + (" Playing the changed chord." if playv.get() else ""))
+                if playv.get():
+                    dlg.after(1500, lambda i=i: _hear_chord(i, False))
+            else:
+                _say("Done. The sound is the same.")
 
         def _fix_many(match, what):
             idxs = [i for i, e in enumerate(plan) if not e["final"] and not e["fix"] and match(e)]
@@ -27162,6 +27237,9 @@ class MidisoftStudio:
             _hl(sel[0])
             status.config(text=f"Added {added} new line(s), widened {changed} line(s)"
                                + (f", skipped {skipped}" if skipped else "") + ".", fg="#3fb950")
+            _say(f"Added {added} new lines, widened {changed}.")
+            if (added or changed) and playv.get() and last in plan:   # v22ze-395: hear the chord you changed by hand, alone
+                dlg.after(1200, lambda: _hear_chord(plan.index(last), False))
 
         def _cancel():
             _stop_pv()
@@ -27174,11 +27252,14 @@ class MidisoftStudio:
                     pass
 
         bs = dict(relief=tk.FLAT, padx=10, pady=4, fg="white")
-        tk.Button(bf, text="Hear original", command=lambda: _hear(True), bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)
-        tk.Button(bf, text="Hear changed", command=lambda: _hear(False), bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)
+        tk.Button(bf, text="Hear original", command=lambda: _hear_chord(sel[0], True), bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)   # v22ze-395: the chord alone
+        tk.Button(bf, text="Hear changed", command=lambda: _hear_chord(sel[0], False), bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)
+        tk.Button(bf, text="Hear in context", command=lambda: _hear(False), bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)   # the two measures, as before
         tk.Button(bf, text="Stop", command=_stop_pv, bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)
         tk.Button(bf, text="Add selection", command=_add_selection, bg="#1f6feb", **bs).pack(side=tk.LEFT, padx=(16, 4))
         tk.Button(bf, text="Check again", command=_check_again, bg="#30363d", **bs).pack(side=tk.LEFT, padx=4)
+        tk.Checkbutton(bf, text="Play each change", variable=playv, bg=BG, fg="white", selectcolor="#21262d",
+                       activebackground=BG, activeforeground="white", highlightthickness=0).pack(side=tk.LEFT, padx=8)
         tk.Button(bf2, text="Fix all roll signs",
                   command=lambda: _fix_many(lambda e: e.get("kind") == "roll", "roll signs"),
                   bg="#238636", **bs).pack(side=tk.LEFT, padx=(16, 4))

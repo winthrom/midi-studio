@@ -351,6 +351,7 @@ _KINDS = {
     "Radiobutton": "radio button", "TRadiobutton": "radio button", "Entry": "text box", "TEntry": "text box",
     "Spinbox": "number box", "TSpinbox": "number box", "TCombobox": "choice box", "Listbox": "list",
     "Text": "text area", "Scale": "slider", "TScale": "slider", "TNotebook": "tabs", "Treeview": "table",
+    "Menubutton": "menu button",   # v22ze-395
 }
 FOCUS_CLASSES = frozenset(_KINDS)
 _LABEL_CLASSES = ("Label", "TLabel", "Message")
@@ -522,6 +523,9 @@ def describe_widget(w):
     name = _label_text(w) if cls in ("Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton") else ""
     if not name:
         name = label_for(w)
+    _ov = getattr(w, "_speech_name", "")   # v22ze-395: a window may give a control a fuller name (a list line says which line it is)
+    if _ov:
+        name = clean_text(_ov, 400)
     state = ""
     try:
         if cls in ("Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"):
