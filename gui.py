@@ -107,6 +107,26 @@ def _safe_bind(bind, seq, fn):
         return False
 
 
+def _announce_toggle(e):
+    """v22ze-396: after a tick box or radio button is used, say its new state ('Fix, ticked').  A control a window names and
+    answers itself (it has _speech_name) is left to that window."""
+    w = e.widget
+    if isinstance(w, str) or getattr(w, "_speech_name", ""):
+        return None
+    try:
+        if str(w.cget("state")) == "disabled":
+            return None
+    except Exception:
+        pass
+    root = _APP_ROOT[0]
+    if root is not None:
+        try:
+            root.after(40, lambda: _say(speech.toggle_phrase(w)))
+        except Exception:
+            pass
+    return None
+
+
 def _enter_presses_button(e):
     """v22ze-384: Enter on a button that has the keyboard presses it (Tk buttons answer only Space).
     v22ze-390: a button that Tcl made itself (the buttons of a message box) comes as a plain path, not a widget: leave Enter to the box's own binding."""
@@ -21559,6 +21579,9 @@ class MidisoftStudio:
         for _cls in ("Button", "TButton"):   # v22ze-384: Enter presses the button that has the keyboard, in every window
             for _seq in ("<Return>", "<KP_Enter>"):
                 _safe_bind(lambda s, f, c=_cls: root.bind_class(c, s, f), _seq, _enter_presses_button)
+        for _cls in ("Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"):   # v22ze-396: a change is answered with its new state
+            for _seq in ("<KeyRelease-space>", "<ButtonRelease-1>"):
+                _safe_bind(lambda s, f, c=_cls: root.bind_class(c, s, f, add="+"), _seq, _announce_toggle)
         # Esc or a tap on Ctrl stops the voice at once (as in screen readers); add="+" leaves what the key normally does alone
         root.bind_all("<Escape>", lambda e: _SPEAKER.stop(), add="+")
         for _k in ("Control_L", "Control_R"):
@@ -26848,6 +26871,8 @@ class MidisoftStudio:
             _hl(i)
             if e["fix"] and not _was_fixed:
                 _after_change(i)
+            elif _was_fixed and not e["fix"]:
+                _say("Taken back. This chord is as recorded again.")
 
         def _next_open(i):
             for j in range(i + 1, len(plan)):
@@ -26868,6 +26893,7 @@ class MidisoftStudio:
                 return
             e["final"] = True
             finals.add((e["ti"], e["tick"]))
+            dlg.after(200, lambda: _say("Locked as Final. %d lines still open." % sum(1 for x in plan if not x["final"])))   # v22ze-396
             nxt = _next_open(i)
             if filt.get() == "open":
                 _y = cv.yview()[0]
@@ -27065,16 +27091,18 @@ class MidisoftStudio:
             return e.get("kind") != "roll" and any(e["actions"].get(p) == "delete" for p in e["rem"])
 
         def _after_change(i):
-            """v22ze-395: a change that alters the sound plays the changed chord; one that does not says so."""
+            """v22ze-395, 396: say the new state of the line; a change that alters the sound then plays the changed chord."""
             e = plan[i]
             if not e["fix"]:
+                _say("Kept as recorded. Nothing changes for this chord.")
                 return
+            txt = _result(e)[0].replace("\u2192", ",").replace("  ", " ")
             if _sound_changes(e):
-                _say("Changed. The sound is different." + (" Playing the changed chord." if playv.get() else ""))
+                _say("Fixed. " + txt + ". The sound is different." + (" Playing the changed chord." if playv.get() else ""))
                 if playv.get():
-                    dlg.after(1500, lambda i=i: _hear_chord(i, False))
+                    dlg.after(3000, lambda i=i: _hear_chord(i, False))
             else:
-                _say("Done. The sound is the same.")
+                _say("Fixed. " + txt + ". The sound is the same.")
 
         def _fix_many(match, what):
             idxs = [i for i, e in enumerate(plan) if not e["final"] and not e["fix"] and match(e)]
@@ -28987,14 +29015,28 @@ class MidisoftStudio:
         messagebox.showinfo("Screen layout", speech.LAYOUT_TEXT, parent=self.root)
 
     def _view_text_file(self, path, title, anchor=None):
-        """v22ze-387: a plain reader window for a text file (arrows, Page Up/Down, Ctrl+Home; Esc closes).
-        v22ze-389: with speech on, Up and Down say the line they land on; `anchor` (a guide section name) opens at that heading."""
+        """A plain reader window for a text file.  v22ze-396: Down and Up move one statement at a time (to its full stop) and say it;
+        Page Down and Page Up move a line at a time; Home and End go to the first and last; Ctrl+F finds a word
+        (Enter next, Shift+Enter back, F3 and Shift+F3 repeat); Escape closes the find box, then the window, and the keyboard and the voice
+        go back to where Help was called from."""
+        try:
+            prev = self.root.focus_get()
+        except Exception:
+            prev = None
+        if isinstance(prev, str):
+            prev = None
+        try:   # made inside the window Help was called from, so it works while that window holds the keyboard grab
+            master = prev.winfo_toplevel() if prev is not None else self.root
+        except Exception:
+            master = self.root
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 body = fh.read()
         except Exception:
             body = "I could not read " + str(path)
-        win = tk.Toplevel(self.root)
+        lines = speech.reflow_text(body)
+        units = speech.reading_units(lines)
+        win = tk.Toplevel(master)
         win._speech_done = True   # this window says its own words
         win.title(title)
         win.geometry("760x560")
@@ -29003,28 +29045,103 @@ class MidisoftStudio:
         t = tk.Text(win, wrap="word", yscrollcommand=sb.set, padx=8, pady=8)
         t.pack(side="left", fill="both", expand=True)
         sb.config(command=t.yview)
-        t.insert("1.0", body)
-        n = speech.anchor_line(body.split("\n"), anchor) if anchor else None
-        pos = "%d.0" % (n + 1) if n is not None else "1.0"
-        t.mark_set("insert", pos)
-        t.see(pos)
+        t.insert("1.0", "\n".join(lines))
+        t.tag_configure("unit", background="#cfe3ff", foreground="#000000")
+        cur = [0]
+
+        def _utext(k):
+            li, c0, c1 = units[k]
+            return lines[li][c0:c1].strip()
+
+        def _goto(k, say=True):
+            if not units:
+                return "break"
+            k = max(0, min(len(units) - 1, k))
+            cur[0] = k
+            li, c0, c1 = units[k]
+            a, b = "%d.%d" % (li + 1, c0), "%d.%d" % (li + 1, c1)
+            t.tag_remove("unit", "1.0", "end")
+            t.tag_add("unit", a, b)
+            t.mark_set("insert", a)
+            t.see(a)
+            if say:
+                _say(_utext(k))
+            return "break"
+
+        def _line_step(d):
+            if not units:
+                return "break"
+            li = units[cur[0]][0]
+            k = cur[0]
+            while 0 <= k + d < len(units):
+                k += d
+                if units[k][0] != li:
+                    ln = units[k][0]
+                    while k > 0 and units[k - 1][0] == ln:
+                        k -= 1
+                    return _goto(k)
+            return _goto(cur[0])
+
+        def _unit_at(index):
+            try:
+                ln, col = (int(x) for x in str(t.index(index)).split("."))
+            except Exception:
+                return 0
+            best = 0
+            for k, (li, c0, c1) in enumerate(units):
+                if li + 1 < ln or (li + 1 == ln and c0 <= col):
+                    best = k
+                else:
+                    break
+            return best
+
+        t.bind("<Down>", lambda e: _goto(cur[0] + 1))
+        t.bind("<Up>", lambda e: _goto(cur[0] - 1))
+        t.bind("<Next>", lambda e: _line_step(1))
+        t.bind("<Prior>", lambda e: _line_step(-1))
+        for seq in ("<Home>", "<Control-Home>"):
+            t.bind(seq, lambda e: _goto(0))
+        for seq in ("<End>", "<Control-End>"):
+            t.bind(seq, lambda e: _goto(len(units) - 1))
+        t.bind("<ButtonRelease-1>", lambda e: cur.__setitem__(0, _unit_at("insert")))
+
+        n = speech.anchor_line(lines, anchor) if anchor else None
+        if n is not None:
+            k0 = next((k for k, u in enumerate(units) if u[0] >= n), 0)
+            _goto(k0, say=False)
+        else:
+            _goto(0, say=False)
         t.configure(state="disabled")
 
-        def _line(e=None):
+        def _restore():   # the keyboard and the voice go back to where Help was called from
             try:
-                txt = t.get("insert linestart", "insert lineend")
-                _say(txt if txt.strip() else "blank line")
+                if prev is not None and prev.winfo_exists():
+                    top = prev.winfo_toplevel()
+                    try:
+                        top.focus_force()
+                    except Exception:
+                        pass
+                    prev.focus_force()
+                    _SPEECH_STATE["skip"] = prev
+                    try:
+                        ttl = str(top.title() or "").strip()
+                    except Exception:
+                        ttl = ""
+                    _say(("Back to %s. %s" % (ttl or "the window", speech.describe_widget(prev) or "")).strip())
             except Exception:
                 pass
 
-        def _later(e):
-            win.after(30, _line)
+        def _gone(e):
+            if e.widget is win:
+                try:
+                    self.root.after(120, _restore)
+                except Exception:
+                    pass
 
-        for k in ("Up", "Down", "Prior", "Next", "Home", "End"):
-            t.bind("<KeyRelease-%s>" % k, _later)
+        win.bind("<Destroy>", _gone, add="+")
         win.bind("<Escape>", lambda e, w=win: (w.destroy(), "break")[1])
 
-        # v22ze-392: Ctrl+F finds a word (Enter next, Shift+Enter back; F3 and Shift+F3 repeat); Escape closes the find box, then the window
+        # Ctrl+F finds a word; the match is said as its statement
         find = {"term": "", "hits": [], "i": -1, "bar": None, "entry": None}
 
         def _scan(term):
@@ -29043,9 +29160,11 @@ class MidisoftStudio:
             t.tag_remove("hit", "1.0", "end")
             t.tag_add("hit", p, p + "+%dc" % len(find["term"]))
             t.tag_configure("hit", background="#ffd54f", foreground="#000000")
+            k = _unit_at(p)
+            _goto(k, say=False)
             t.mark_set("insert", p)
             t.see(p)
-            _say("Match %d of %d. %s" % (i + 1, len(find["hits"]), t.get(p + " linestart", p + " lineend")))
+            _say("Match %d of %d. %s" % (i + 1, len(find["hits"]), _utext(k) if units else ""))
 
         def _go(term, step):
             term = str(term or "").strip()
@@ -29058,12 +29177,12 @@ class MidisoftStudio:
                 if not find["hits"]:
                     _say("Not found: " + term)
                     return
-                cur = t.index("insert")
+                curpos = t.index("insert")
                 if step > 0:
-                    later = [k for k, p in enumerate(find["hits"]) if t.compare(p, ">=", cur)]
+                    later = [k for k, p in enumerate(find["hits"]) if t.compare(p, ">=", curpos)]
                     i = later[0] if later else 0
                 else:
-                    before = [k for k, p in enumerate(find["hits"]) if t.compare(p, "<", cur)]
+                    before = [k for k, p in enumerate(find["hits"]) if t.compare(p, "<", curpos)]
                     i = before[-1] if before else len(find["hits"]) - 1
             else:
                 i = (find["i"] + step) % len(find["hits"])
@@ -29112,9 +29231,9 @@ class MidisoftStudio:
         t.bind("<Shift-F3>", lambda e: _again(-1))
         win._find_api = {"go": _go, "open": _bar_open}
         t.focus_set()
-        _say("%s. Down and Up arrows read one line at a time. Control F finds a word. Escape closes." % title)
-        if n is not None:
-            win.after(2500, _line)
+        _say("%s. Down and Up arrows read one statement at a time. Control F finds a word. Escape closes." % title)
+        if n is not None and units:
+            win.after(2500, lambda: _say(_utext(cur[0])))
         return win
 
     def _open_guide_file(self, ext):

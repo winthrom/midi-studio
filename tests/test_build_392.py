@@ -25,7 +25,7 @@ def pump(sec=0.3):
 
 FIND = PRE + r"""
 p = tempfile.mkdtemp() + '/g.txt'
-open(p, 'w').write('alpha\nbeta\nalpha beta\ngamma\n')
+open(p, 'w').write('alpha\n\nbeta\n\nalpha beta\n\ngamma\n')
 s = types.SimpleNamespace(root=root)
 w = gui.MidisoftStudio._view_text_file(s, p, 'User Guide')
 pump()
@@ -99,7 +99,7 @@ class Build392(unittest.TestCase):
 
     def test_find_in_reader(self):
         o = self._go(FIND)
-        for want in ("BAR 1", "FIRST 1.0", "SECOND 3.0", "BACK 1.0", "Match 2 of 2", "MISS ['Not found", "WINDOW_STILL True BAR_GONE True"):
+        for want in ("BAR 1", "FIRST 1.0", "SECOND 5.0", "BACK 1.0", "Match 2 of 2", "MISS ['Not found", "WINDOW_STILL True BAR_GONE True"):
             self.assertIn(want, o, o)
 
     def test_splash_keys(self):

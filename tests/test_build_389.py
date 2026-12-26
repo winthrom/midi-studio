@@ -14,7 +14,7 @@ except tk.TclError:
     print('NODISPLAY'); raise SystemExit
 root.withdraw()
 p = os.path.join(tempfile.mkdtemp(), 'g.txt')
-open(p, 'w').write('Guide\n\nContents\n\n-   Save It\n\nSave It\nwords here\n')
+open(p, 'w').write('Guide\n\nContents\n\n-   Save It\n\nSave It\n\nwords here\n')
 class S: pass
 s = S(); s.root = root
 w = gui.MidisoftStudio._view_text_file(s, p, 'User Guide', 'save-it')

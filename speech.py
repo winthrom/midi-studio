@@ -123,6 +123,93 @@ def group_name(w, win):
     return ""
 
 
+_LIST_START = re.compile(r"^\s*(?:[-*\u2022]\s+|\d+[.)]\s+)")
+_NO_SPLIT = frozenset(("e.g", "i.e", "etc", "vs", "mr", "mrs", "dr", "no", "fig", "approx"))
+
+
+def reflow_text(body):
+    """v22ze-396: a hard-wrapped text as one line per statement block: the lines of a paragraph or list item are joined;
+    a blank line, a heading or a new list item starts the next.  Returns a list of lines (blank lines kept, never doubled)."""
+    out, cur = [], None
+    for raw in str(body).split("\n"):
+        s = raw.strip()
+        if not s:
+            if cur is not None:
+                out.append(cur)
+                cur = None
+            if not out or out[-1] != "":
+                out.append("")
+            continue
+        if cur is None:
+            cur = raw.rstrip()
+        elif _LIST_START.match(raw):
+            out.append(cur)
+            cur = raw.rstrip()
+        else:
+            cur += " " + s
+    if cur is not None:
+        out.append(cur)
+    return out
+
+
+def reading_units(lines):
+    """v22ze-396: the statements of those lines, each ending at its full stop (or ! or ?) or at the end of its line:
+    [(line index, first column, end column)].  A list marker is not part of a statement."""
+    out = []
+    for li, line in enumerate(lines):
+        if not line.strip():
+            continue
+        n = len(line)
+        m0 = _LIST_START.match(line)
+        first = m0.end() if m0 else 0
+        s = first
+        i = first
+        while i < n:
+            if line[i] in ".!?":
+                j = i
+                while j + 1 < n and line[j + 1] in ".!?\"')":
+                    j += 1
+                if j + 1 >= n or line[j + 1].isspace():
+                    words = re.findall(r"[\w.]+$", line[s:i])
+                    tok = (words[-1] if words else "").lower().strip(".")
+                    if not (tok in _NO_SPLIT or (tok.isdigit() and s == first)):
+                        if line[s:j + 1].strip():
+                            out.append((li, s, j + 1))
+                        s = j + 1
+                        while s < n and line[s].isspace():
+                            s += 1
+                        i = s
+                        continue
+                i = j + 1
+                continue
+            i += 1
+        if s < n and line[s:].strip():
+            out.append((li, s, len(line.rstrip())))
+    return out
+
+
+def toggle_phrase(w):
+    """v22ze-396: after a tick box or radio button was used: its name and its new state, e.g. 'Fix, ticked'."""
+    try:
+        cls = w.winfo_class()
+        name = _label_text(w)
+        if cls in ("Checkbutton", "TCheckbutton"):
+            if cls == "TCheckbutton":
+                on = bool(w.instate(["selected"]))
+            else:
+                on = str(w.getvar(str(w.cget("variable")))) == str(w.cget("onvalue"))
+            return "%s, %s" % (name, "ticked" if on else "not ticked")
+        if cls in ("Radiobutton", "TRadiobutton"):
+            if cls == "TRadiobutton":
+                on = bool(w.instate(["selected"]))
+            else:
+                on = str(w.getvar(str(w.cget("variable")))) == str(w.cget("value"))
+            return "%s, %s" % (name, "selected" if on else "not selected")
+    except Exception:
+        pass
+    return ""
+
+
 def key_name(k):
     """'Bb' -> 'B flat major', 'F#m' -> 'F sharp minor'."""
     m = re.match(r"^([A-Ga-g])([#b]?)(m?)$", str(k or "C").strip())
